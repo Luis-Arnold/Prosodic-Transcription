@@ -19,7 +19,11 @@ dependencies = [
 [project.optional-dependencies]
 asr = [
     "faster-whisper",
+    "av<19",  # faster-whisper 1.2.1 fails with PyAV 19 (SYSTRAN/faster-whisper issue 1738)
 ]
+
+[project.scripts]
+prosodic-transcription = "prosodic_transcription.cli:main"
 
 [dependency-groups]
 dev = [
