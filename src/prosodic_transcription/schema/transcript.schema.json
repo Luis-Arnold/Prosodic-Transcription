@@ -1,0 +1,212 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Prosodic Transcript",
+  "description": "Machine-readable prosodic transcript format corresponding to Transcript.to_dict().",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "version",
+    "language",
+    "audio",
+    "words",
+    "pitch",
+    "pauses",
+    "events"
+  ],
+  "properties": {
+    "version": {
+      "type": "string",
+      "const": "0.1-draft",
+      "description": "Format schema version identifier (unitless string; constant '0.1-draft')."
+    },
+    "language": {
+      "type": "string",
+      "description": "Language tag of the transcript, such as 'en' or 'fr' (unitless string)."
+    },
+    "audio": {
+      "$ref": "#/$defs/AudioInfo",
+      "description": "Metadata describing the source audio recording (object; units are specified on each field)."
+    },
+    "words": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Word"
+      },
+      "description": "Ordered list of recognized words aligned to audio time spans (unitless array of Word objects)."
+    },
+    "pitch": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/PitchPoint"
+      },
+      "description": "Time-aligned fundamental frequency contour samples (unitless array of PitchPoint objects)."
+    },
+    "pauses": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Pause"
+      },
+      "description": "Silent intervals between speech segments (unitless array of Pause objects)."
+    },
+    "events": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/ProsodicEvent"
+      },
+      "description": "Phonological prosodic annotations over time spans (unitless array of ProsodicEvent objects)."
+    }
+  },
+  "$defs": {
+    "AudioInfo": {
+      "type": "object",
+      "description": "Metadata describing the source audio recording.",
+      "additionalProperties": false,
+      "required": [
+        "duration",
+        "sample_rate",
+        "source"
+      ],
+      "properties": {
+        "duration": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Total duration of the audio recording in seconds (s)."
+        },
+        "sample_rate": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Audio sampling rate in hertz (Hz, samples per second)."
+        },
+        "source": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Optional filename or identifier of the source audio recording (unitless string or null)."
+        }
+      }
+    },
+    "Word": {
+      "type": "object",
+      "description": "A single recognized word aligned to an audio time span.",
+      "additionalProperties": false,
+      "required": [
+        "text",
+        "start",
+        "end",
+        "confidence"
+      ],
+      "properties": {
+        "text": {
+          "type": "string",
+          "description": "Orthographic text of the recognized word (unitless string)."
+        },
+        "start": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Start timestamp of the word from the start of the audio in seconds (s)."
+        },
+        "end": {
+          "type": "number",
+          "minimum": 0,
+          "description": "End timestamp of the word from the start of the audio in seconds (s); must not be earlier than start."
+        },
+        "confidence": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0,
+          "maximum": 1,
+          "description": "Optional recognition confidence score in [0, 1] (unitless probability score, or null if unavailable)."
+        }
+      }
+    },
+    "PitchPoint": {
+      "type": "object",
+      "description": "A phonetic pitch sample at a point in time; hz is null when unvoiced.",
+      "additionalProperties": false,
+      "required": [
+        "time",
+        "hz"
+      ],
+      "properties": {
+        "time": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Timestamp of the pitch sample from the start of the audio in seconds (s)."
+        },
+        "hz": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "exclusiveMinimum": 0,
+          "description": "Fundamental frequency (F0) in hertz (Hz), strictly positive when voiced, or null when unvoiced."
+        }
+      }
+    },
+    "Pause": {
+      "type": "object",
+      "description": "A silent interval between speech segments.",
+      "additionalProperties": false,
+      "required": [
+        "start",
+        "end"
+      ],
+      "properties": {
+        "start": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Start timestamp of the pause from the start of the audio in seconds (s)."
+        },
+        "end": {
+          "type": "number",
+          "minimum": 0,
+          "description": "End timestamp of the pause from the start of the audio in seconds (s); must not be earlier than start."
+        }
+      }
+    },
+    "ProsodicEvent": {
+      "type": "object",
+      "description": "A phonological prosodic annotation over a time span.",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "label",
+        "start",
+        "end",
+        "confidence"
+      ],
+      "properties": {
+        "kind": {
+          "type": "string",
+          "description": "Prosodic event category (unitless string; the category set is not decided yet)."
+        },
+        "label": {
+          "type": "string",
+          "description": "Prosodic event label within its kind (unitless string; the category set is not decided yet)."
+        },
+        "start": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Start timestamp of the prosodic event from the start of the audio in seconds (s)."
+        },
+        "end": {
+          "type": "number",
+          "minimum": 0,
+          "description": "End timestamp of the prosodic event from the start of the audio in seconds (s); must not be earlier than start."
+        },
+        "confidence": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0,
+          "maximum": 1,
+          "description": "Optional annotation confidence score in [0, 1] (unitless probability score, or null if unavailable)."
+        }
+      }
+    }
+  }
+}
