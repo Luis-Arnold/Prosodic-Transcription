@@ -1,2 +1,36 @@
 # Prosodic-Transcription
+
 The idea is a system that listens to speech and writes down not only what was said but how it was said. It extends a phonetic alphabet, the International Phonetic Alphabet (IPA), with a consistent set of symbols for intonation, emphasis, pauses and tone, and produces that notation automatically from audio, either live or from recordings.
+
+## Status
+
+This project is in early development. Nothing has been published on PyPI, and the notation has not yet been decided.
+
+## Example
+
+The before-and-after example will be added with specification v0.1.
+
+## Two layers
+
+The phonetic layer carries the pitch curve measured across the recording. The phonological layer carries categorical prosodic annotations aligned to time spans in the speech.
+
+## Development
+
+The package requires Python 3.10 or later and uses `uv` to manage its environment and dependencies.
+
+```sh
+git clone https://github.com/Luis-Arnold/Prosodic-Transcription.git
+cd Prosodic-Transcription
+uv sync
+uv run pytest
+```
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for the checks run in continuous integration and the process for contributing changes.
+
+## Roadmap
+
+Planned work is tracked in the [roadmap (issue #1)](https://github.com/Luis-Arnold/Prosodic-Transcription/issues/1).
+
+## Licence
+
+The code in this repository is licensed under the MIT licence; see [LICENSE](LICENSE) for the full text. The specification and dataset are planned under CC BY 4.0.
