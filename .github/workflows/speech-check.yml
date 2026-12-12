@@ -1,0 +1,82 @@
+name: Speech check
+
+# Runs the command with a real Whisper model; the unit tests only use a stand-in.
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/speech-check.yml
+      - pyproject.toml
+      - src/prosodic_transcription/asr.py
+      - src/prosodic_transcription/cli.py
+      - src/prosodic_transcription/pipeline.py
+
+permissions:
+  contents: read
+
+jobs:
+  speech:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: |
+          uv sync --extra asr
+          sudo apt-get update -q
+          sudo apt-get install -y -q espeak-ng
+
+      - name: Create a synthetic recording
+        run: |
+          espeak-ng -v en-us -s 140 -m -w speech.wav \
+            'Are you coming home tonight? <break time="800ms"/> I said the red car, not the blue one.'
+
+      - name: Transcribe in all formats
+        run: |
+          uv run --extra asr prosodic-transcription speech.wav -o out.json
+          uv run --extra asr prosodic-transcription speech.wav --format textgrid -o out.TextGrid
+          uv run --extra asr prosodic-transcription speech.wav --format ssml | tee out.ssml
+
+      - name: Check the result
+        run: |
+          uv run --extra asr python - <<'PY'
+          import json
+          from pathlib import Path
+
+          from prosodic_transcription import Transcript
+          from prosodic_transcription.textgrid import from_textgrid
+          from prosodic_transcription.validation import validate_transcript
+
+          data = json.loads(Path("out.json").read_text(encoding="utf-8"))
+          assert validate_transcript(data) == []
+          transcript = Transcript.from_dict(data)
+          for word in transcript.words:
+              print(f"{word.start:6.2f} {word.end:6.2f} {word.confidence:.2f} {word.text}")
+          print("pauses:", [(round(p.start, 2), round(p.end, 2)) for p in transcript.pauses])
+
+          found = {word.text.lower().strip(".,?!") for word in transcript.words}
+          expected = {"coming", "home", "tonight", "red", "car", "blue"}
+          assert len(expected & found) >= 5, f"recognised only {sorted(expected & found)}"
+
+          previous = 0.0
+          for word in transcript.words:
+              assert previous <= word.start < word.end <= transcript.audio.duration
+              previous = word.end
+
+          end = next(w.end for w in transcript.words if w.text.lower().startswith("tonight"))
+          assert any(p.duration >= 0.5 and abs(p.start - end) < 0.5 for p in transcript.pauses)
+
+          grid = from_textgrid(
+              Path("out.TextGrid").read_text(encoding="utf-8"),
+              sample_rate=transcript.audio.sample_rate,
+          )
+          assert [w.text for w in grid.words] == [w.text for w in transcript.words]
+          PY
