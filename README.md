@@ -8,7 +8,14 @@ This project is in early development. Nothing has been published on PyPI, and th
 
 ## Example
 
-The before-and-after example will be added with specification v0.1.
+The same words, said as a statement and as a question, differ only in the nuclear tone:
+
+| Spoken as | Plain transcript | Prosodic transcript |
+| --- | --- | --- |
+| Statement | You're leaving now | You're ˈleaving ↘now ‖ |
+| Question | You're leaving now | You're ˈleaving ↗now ‖ |
+
+The symbols are defined in the [specification v0.1 draft](docs/spec/v0.1.md).
 
 ## Two layers
 
