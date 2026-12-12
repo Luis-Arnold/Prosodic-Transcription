@@ -12,7 +12,7 @@ import soundfile as sf
 
 from prosodic_transcription.audio import load_audio
 from prosodic_transcription.model import PitchPoint
-from prosodic_transcription.pitch import extract_pitch
+from prosodic_transcription.pitch import estimate_pitch_range, extract_pitch
 
 
 def _sine_wave(freq_hz: float, duration: float, sample_rate: int = 16000) -> np.ndarray:
@@ -120,18 +120,25 @@ def test_short_audio_returns_empty_tuple() -> None:
     sample_rate = 16000
 
     assert extract_pitch(np.array([], dtype=np.float64), sample_rate) == ()
-    # Default floor=75 Hz -> minimum duration is 3 / 75 = 0.04 s (640 samples at 16 kHz).
+    # First-pass floor=75 Hz -> minimum duration is 3 / 75 = 0.04 s (640 samples at 16 kHz).
     assert extract_pitch(_sine_wave(200.0, 0.02, sample_rate), sample_rate) == ()
-    assert extract_pitch(np.zeros(639, dtype=np.float64), sample_rate, floor=75.0) == ()
+    assert (
+        extract_pitch(np.zeros(639, dtype=np.float64), sample_rate, floor=75.0, ceiling=500.0) == ()
+    )
     # Custom floor=100 Hz -> minimum duration is 0.03 s.
-    assert extract_pitch(_sine_wave(200.0, 0.025, sample_rate), sample_rate, floor=100.0) == ()
+    assert (
+        extract_pitch(
+            _sine_wave(200.0, 0.025, sample_rate), sample_rate, floor=100.0, ceiling=500.0
+        )
+        == ()
+    )
 
 
 def test_boundary_duration_does_not_raise() -> None:
     sample_rate = 16000
     # Exactly 3 / 75 = 0.04 s (640 samples at 16 kHz).
     samples = _sine_wave(200.0, 0.04, sample_rate)
-    track = extract_pitch(samples, sample_rate, floor=75.0)
+    track = extract_pitch(samples, sample_rate, floor=75.0, ceiling=500.0)
     assert isinstance(track, tuple)
     for point in track:
         assert isinstance(point, PitchPoint)
@@ -194,3 +201,149 @@ def test_load_stereo_wav_and_extract_pitch(tmp_path: Path) -> None:
     voiced = [p.hz for p in track if p.hz is not None]
     assert len(voiced) / len(track) >= 0.90
     assert abs(statistics.median(voiced) - 200.0) <= 2.0
+
+
+def _make_pitch_points(values: list[float | None]) -> tuple[PitchPoint, ...]:
+    """Build synthetic PitchPoint tuples spaced by 10 ms."""
+    return tuple(PitchPoint(time=0.01 * i, hz=hz) for i, hz in enumerate(values))
+
+
+def test_estimate_pitch_range_exact_values() -> None:
+    # 13 voiced values (indices 0..12): q1 is index 3 (110.0), q3 is index 9 (170.0).
+    voiced_values: list[float | None] = [
+        None,
+        80.0,
+        90.0,
+        100.0,
+        None,
+        110.0,
+        120.0,
+        130.0,
+        140.0,
+        150.0,
+        160.0,
+        170.0,
+        180.0,
+        190.0,
+        200.0,
+        None,
+    ]
+    result = estimate_pitch_range(_make_pitch_points(voiced_values))
+    assert result == (82.5, 425.0)
+    assert type(result[0]) is float
+    assert type(result[1]) is float
+
+    # Exactly 10 voiced points is the minimum accepted count.
+    exact_ten = estimate_pitch_range(_make_pitch_points([100.0] * 10))
+    assert exact_ten == (75.0, 250.0)
+
+
+def test_estimate_pitch_range_clamps_floor_and_ceiling() -> None:
+    # q1 = 60.0 -> 0.75 * 60 = 45 < 50 (clamped to 50.0); q3 = 100.0 -> 250.0.
+    low_points = _make_pitch_points(
+        [50.0, 55.0, 58.0, 60.0, 70.0, 80.0, 90.0, 95.0, 98.0, 100.0, 110.0, 120.0, 130.0]
+    )
+    assert estimate_pitch_range(low_points) == (50.0, 250.0)
+
+    # q1 = 200.0 -> 150.0; q3 = 300.0 -> 2.5 * 300 = 750 > 600 (clamped to 600.0).
+    high_points = _make_pitch_points(
+        [160.0, 170.0, 190.0, 200.0, 220.0, 240.0, 260.0, 280.0, 290.0, 300.0, 320.0, 340.0, 360.0]
+    )
+    assert estimate_pitch_range(high_points) == (150.0, 600.0)
+
+    # Both limits clamped at once: q1 = 60.0 -> 50.0, q3 = 300.0 -> 600.0.
+    wide_points = _make_pitch_points(
+        [50.0, 55.0, 58.0, 60.0, 100.0, 150.0, 200.0, 250.0, 280.0, 300.0, 320.0, 350.0, 400.0]
+    )
+    assert estimate_pitch_range(wide_points) == (50.0, 600.0)
+
+
+def test_estimate_pitch_range_returns_none_with_fewer_than_ten_voiced() -> None:
+    assert estimate_pitch_range(()) is None
+    assert estimate_pitch_range(_make_pitch_points([None] * 15)) is None
+    assert estimate_pitch_range(_make_pitch_points([120.0] * 9 + [None] * 10)) is None
+
+
+def test_adaptive_range_suppresses_high_jump_while_fixed_keeps_it() -> None:
+    sample_rate = 16000
+    samples = np.concatenate(
+        [
+            _sine_wave(100.0, 2.0, sample_rate),
+            _sine_wave(450.0, 0.1, sample_rate),
+        ]
+    )
+
+    adaptive_track = extract_pitch(samples, sample_rate)
+    adaptive_voiced = [p.hz for p in adaptive_track if p.hz is not None]
+    assert len(adaptive_voiced) > 0
+    assert abs(statistics.median(adaptive_voiced) - 100.0) <= 2.0
+    assert all(hz <= 300.0 for hz in adaptive_voiced)
+
+    fixed_track = extract_pitch(samples, sample_rate, floor=75.0, ceiling=500.0)
+    fixed_voiced = [p.hz for p in fixed_track if p.hz is not None]
+    assert any(hz > 400.0 for hz in fixed_voiced)
+
+
+def test_adaptive_range_tracks_120_to_240hz_sweep_whole_range() -> None:
+    sample_rate = 16000
+    duration = 1.0
+    samples = _linear_chirp(120.0, 240.0, duration, sample_rate)
+
+    track = extract_pitch(samples, sample_rate)
+    _assert_valid_times(track, duration)
+
+    voiced = [p.hz for p in track if p.hz is not None]
+    assert len(voiced) / len(track) >= 0.85
+    assert min(voiced) <= 130.0
+    assert max(voiced) >= 230.0
+
+
+@pytest.mark.parametrize(
+    "kwargs",
+    [
+        {"floor": 75.0},
+        {"ceiling": 500.0},
+    ],
+)
+def test_only_one_limit_given_raises_value_error(kwargs: dict[str, float]) -> None:
+    samples = _sine_wave(200.0, 0.2, 16000)
+    with pytest.raises(ValueError, match="both.*neither"):
+        extract_pitch(samples, 16000, **kwargs)
+
+
+def test_silence_matches_first_pass() -> None:
+    sample_rate = 16000
+    samples = np.zeros(sample_rate, dtype=np.float64)
+
+    adaptive_track = extract_pitch(samples, sample_rate)
+    fixed_track = extract_pitch(samples, sample_rate, floor=75.0, ceiling=500.0)
+
+    assert adaptive_track == fixed_track
+    assert all(p.hz is None for p in adaptive_track)
+
+
+def test_short_audio_too_short_for_second_floor_returns_first_pass() -> None:
+    sample_rate = 16000
+    duration = 0.048
+    time_step = 0.0005
+    # 80 Hz tone: pass 1 (floor=75 -> min 0.04 s) yields >= 10 voiced frames near 80 Hz,
+    # giving second floor ~60 Hz (min 0.05 s > 0.048 s), so pass 2 falls back to pass 1.
+    samples = _sine_wave(80.0, duration, sample_rate)
+
+    first_pass = extract_pitch(samples, sample_rate, time_step=time_step, floor=75.0, ceiling=500.0)
+    estimated = estimate_pitch_range(first_pass)
+    assert estimated is not None
+    second_floor, _ = estimated
+    assert duration < 3.0 / second_floor
+
+    adaptive_track = extract_pitch(samples, sample_rate, time_step=time_step)
+    assert adaptive_track == first_pass
+
+
+def test_short_audio_fewer_than_ten_voiced_returns_first_pass() -> None:
+    sample_rate = 16000
+    samples = _sine_wave(150.0, 0.1, sample_rate)
+
+    first_pass = extract_pitch(samples, sample_rate, time_step=0.02, floor=75.0, ceiling=500.0)
+    assert estimate_pitch_range(first_pass) is None
+    assert extract_pitch(samples, sample_rate, time_step=0.02) == first_pass
