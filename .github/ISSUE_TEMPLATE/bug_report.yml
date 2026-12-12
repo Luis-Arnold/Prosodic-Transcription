@@ -1,0 +1,42 @@
+name: Bug report
+description: Report unexpected behaviour or a defect in the software.
+body:
+  - type: textarea
+    id: what_happened
+    attributes:
+      label: What happened
+      description: Describe the problem clearly and include any error message or traceback.
+    validations:
+      required: true
+
+  - type: textarea
+    id: what_was_expected
+    attributes:
+      label: What was expected
+      description: Describe what you expected to happen instead.
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps_to_reproduce
+    attributes:
+      label: Steps to reproduce
+      description: List the exact commands, inputs or code needed to reproduce the problem.
+    validations:
+      required: true
+
+  - type: input
+    id: python_version
+    attributes:
+      label: Python version
+      description: State the Python version you are using.
+    validations:
+      required: true
+
+  - type: input
+    id: operating_system
+    attributes:
+      label: Operating system
+      description: State the operating system and version you are using.
+    validations:
+      required: true

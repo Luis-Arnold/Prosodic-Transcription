@@ -1,0 +1,58 @@
+name: Specification proposal
+description: Propose an addition or change to the prosodic notation specification.
+body:
+  - type: textarea
+    id: phenomenon
+    attributes:
+      label: Phenomenon to be written down
+      description: Describe the prosodic phenomenon or distinction that this proposal is meant to represent.
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposed_notation
+    attributes:
+      label: Proposed notation
+      description: Describe the proposed notation and explain how it is written relative to the transcribed text.
+    validations:
+      required: true
+
+  - type: textarea
+    id: unicode_code_points
+    attributes:
+      label: Unicode code points
+      description: List the exact Unicode code points and character names for the proposed notation.
+    validations:
+      required: true
+
+  - type: textarea
+    id: ascii_fallback
+    attributes:
+      label: Plain-text (ASCII) fallback
+      description: Specify the plain-text ASCII representation to use when Unicode symbols cannot be entered or displayed.
+    validations:
+      required: true
+
+  - type: textarea
+    id: example
+    attributes:
+      label: Example
+      description: Provide a concrete example using both the proposed notation and its plain-text fallback, and explain what it shows.
+    validations:
+      required: true
+
+  - type: textarea
+    id: existing_conventions
+    attributes:
+      label: Existing conventions
+      description: Explain how the proposal relates to existing conventions such as IPA, ToBI or other transcription systems, and note any conflicts.
+    validations:
+      required: true
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+      description: Describe any other notations or approaches you considered and why you did not choose them.
+    validations:
+      required: false
