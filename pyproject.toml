@@ -21,6 +21,9 @@ asr = [
     "faster-whisper",
 ]
 
+[project.scripts]
+prosodic-transcription = "prosodic_transcription.cli:main"
+
 [dependency-groups]
 dev = [
     "pytest",
