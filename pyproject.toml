@@ -21,6 +21,14 @@ asr = [
     "faster-whisper",
     "av<19",  # faster-whisper 1.2.1 fails with PyAV 19 (SYSTRAN/faster-whisper issue 1738)
 ]
+bench = [
+    "accelerate",
+    "bitsandbytes",
+    "datasets",
+    "librosa",
+    "torch",
+    "transformers>=4.45",
+]
 
 [project.scripts]
 prosodic-transcription = "prosodic_transcription.cli:main"
@@ -40,6 +48,9 @@ target-version = "py310"
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B"]
+
+[tool.ruff.lint.per-file-ignores]
+"notebooks/*.ipynb" = ["E501"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

@@ -1,0 +1,16 @@
+cff-version: 1.2.0
+message: "If you use this software or the notation, please cite it as below."
+title: "Prosodic Transcription: an IPA-based intonation layer for transcripts"
+type: software
+authors:
+  - family-names: Arnold
+    given-names: Luis
+repository-code: "https://github.com/Luis-Arnold/Prosodic-Transcription"
+license: MIT
+version: 0.1.0
+keywords:
+  - prosody
+  - intonation
+  - IPA
+  - speech recognition
+  - language models

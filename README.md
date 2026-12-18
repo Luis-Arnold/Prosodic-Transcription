@@ -4,7 +4,7 @@ The idea is a system that listens to speech and writes down not only what was sa
 
 ## Status
 
-This project is in early development. Nothing has been published on PyPI, and the notation has not yet been decided.
+This project is in early development. The notation is at specification v0.1 (draft), and nothing has been published on PyPI yet.
 
 ## Example
 
@@ -16,6 +16,21 @@ The same words, said as a statement and as a question, differ only in the nuclea
 | Question | You're leaving now | You're ˈleaving ↗now ‖ |
 
 The symbols are defined in the [specification v0.1 draft](docs/spec/v0.1.md).
+
+## Usage
+
+```sh
+pip install "prosodic_transcription[asr] @ git+https://github.com/Luis-Arnold/Prosodic-Transcription"
+prosodic-transcription clip.wav --format text        # You're ˈleaving ↗now ‖
+prosodic-transcription clip.wav --format text-ascii  # You're 'leaving /now ||
+prosodic-transcription clip.wav --format json        # words, pitch, pauses, events
+```
+
+Other formats are `textgrid` (Praat) and `ssml`.
+
+## Benchmark
+
+`python -m prosodic_transcription.bench` compares a text model given a plain transcript, the same model given the annotated transcript, and an audio-native model given the recording. It uses open models only. See [docs/experiment.md](docs/experiment.md), or run [notebooks/run_benchmark.ipynb](notebooks/run_benchmark.ipynb) on a free Colab GPU.
 
 ## Two layers
 

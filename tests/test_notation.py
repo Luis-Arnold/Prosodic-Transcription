@@ -133,3 +133,9 @@ def test_event_between_words_attaches_to_nearest_word() -> None:
     words = (Word("a", 0.0, 0.2), Word("b", 0.5, 0.7))
     transcript = _transcript((ProsodicEvent("accent", "accent", 0.45, 0.48),), words=words)
     assert to_notation(transcript) == "a ˈb"
+
+
+def test_punctuation_is_not_written() -> None:
+    words = (Word("Really?", 0.0, 0.4), Word("I'm", 0.5, 0.7), Word("well-known.", 0.7, 1.2))
+    transcript = _transcript((ProsodicEvent("tone", "rise", 0.0, 0.4),), words=words)
+    assert to_notation(transcript) == "\u2197Really I'm well-known"
