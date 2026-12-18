@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "prosodic_transcription"
-version = "0.1.0.dev0"
+version = "0.1.0"
 description = "Prosodic transcription package and shared data model."
 readme = "README.md"
 license = "MIT"

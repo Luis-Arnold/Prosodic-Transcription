@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-18
+
 ### Added
 
 - The `prosodic_transcription` package scaffold, continuous integration workflow, and shared transcript data model with JSON serialisation are now in place.
@@ -14,7 +16,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - A rule-based labeller (`label_prosody`) that marks pitch accents, nuclear tones and phrase boundaries from the pitch track and pauses. The pipeline now runs it by default, and the CLI gains `--format text` and `--format text-ascii` for inline notation.
 
 - A benchmark harness (`python -m prosodic_transcription.bench`) with dataset loaders for IViE, StressTest and MUStARD, seven text conditions plus an audio-native condition, fixed prompts, open-model backends, bootstrap intervals and McNemar tests, and a Colab notebook for a free run.
-- A paper draft (`paper/`), release notes, a citation file, Zenodo metadata, a publishing checklist and a Medium article draft.
+- A technical report (`paper/technical-report.md`, PDF attached to the release), a paper draft (`paper/main.tex`), release notes, a citation file, Zenodo metadata, a publishing checklist and a Medium article draft.
 
 ### Changed
 

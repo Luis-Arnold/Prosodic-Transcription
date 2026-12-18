@@ -46,7 +46,7 @@ def _sample_transcript() -> Transcript:
 
 
 def test_package_exports() -> None:
-    assert prosodic_transcription.__version__ == "0.1.0.dev0"
+    assert prosodic_transcription.__version__ == "0.1.0"
     for cls in (AudioInfo, Word, PitchPoint, Pause, ProsodicEvent, Transcript):
         assert hasattr(prosodic_transcription, cls.__name__)
 
