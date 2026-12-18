@@ -4,7 +4,7 @@ The idea is a system that listens to speech and writes down not only what was sa
 
 ## Status
 
-This project is in early development. The notation is at specification v0.1 (draft), and nothing has been published on PyPI yet.
+Version 0.1.0 is the first release. The notation is at specification v0.1 (draft), described in the [technical report](paper/technical-report-v0.1.0.pdf). Benchmark results are not yet available, and nothing has been published on PyPI.
 
 ## Example
 

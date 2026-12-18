@@ -1,6 +1,6 @@
 # v0.1.0
 
-First public release, accompanying the preprint *Reading the Tune* (arXiv link to be added).
+First public release. The accompanying technical report, *Reading the Tune: An IPA-Based Intonation Layer for Transcripts*, is attached as a PDF. It describes the notation, the pipeline and the benchmark protocol. Benchmark results are not yet included and will follow in a later release.
 
 ## What is included
 
@@ -9,8 +9,7 @@ First public release, accompanying the preprint *Reading the Tune* (arXiv link t
   `prosodic-transcription clip.wav --format text` prints `You're ˈleaving ↗now ‖`.
   Other formats: JSON, Praat TextGrid, SSML, expressive tags, SVG preview.
 - **Rule-based labeller** with every threshold exposed in `LabellerSettings`.
-- **Benchmark** (`python -m prosodic_transcription.bench`) and a Colab notebook that reproduces the paper's results on a free GPU with open models.
-- **Results**: prompts, model outputs and item IDs under `experiments/results/`. No audio is redistributed.
+- **Benchmark** (`python -m prosodic_transcription.bench`) and a Colab notebook that runs it on a free GPU with open models. No audio is redistributed.
 
 ## Install
 
@@ -20,4 +19,4 @@ pip install "prosodic_transcription[asr] @ git+https://github.com/Luis-Arnold/Pr
 
 ## Known limitations
 
-English only. The labeller is rule-based; its agreement with manual labels is reported in the paper. Live (streaming) transcription is not yet supported.
+English only. The labeller is rule-based and has so far been checked only on synthetic pitch tracks. The model backends and the notebook have not yet been run end to end against real models. Live (streaming) transcription is not yet supported.
