@@ -1,0 +1,102 @@
+% Draft for arXiv (cs.CL, cross-list eess.AS) and Interspeech 2027.
+% Before submission to Interspeech, move the body into the official Interspeech
+% 2027 paper kit (4 pages + references) and anonymise it.
+% Every \tbd{} marks a number that comes from experiments/results/.
+\documentclass[10pt,twocolumn]{article}
+\usepackage[margin=0.75in]{geometry}
+\usepackage{fontspec}
+\usepackage{booktabs}
+\usepackage{xcolor}
+\usepackage{hyperref}
+\usepackage[numbers]{natbib}
+\setmainfont{Charis SIL}[Scale=0.95] % has IPA and arrows; any IPA font works
+\newcommand{\tbd}[1]{\textcolor{red}{[#1]}}
+
+\title{Reading the Tune: An IPA-Based Intonation Layer\\Lets Text-Only Language Models Use Prosody}
+\author{Luis Arnold}
+\date{}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+Transcripts record what was said and discard how it was said, so a text-only language model cannot tell \emph{You're leaving now.} from \emph{You're leaving now?} when the words are identical. Audio-native models hear the difference, but they do not show which cues they used, they cannot serve text-only pipelines, and recent studies find that they underuse prosody they represent internally. We propose a compact, readable intonation layer for transcripts, built only from IPA, extIPA and ASCII symbols: pitch accents, strong emphasis, five nuclear tones, two boundary strengths and pauses, each with a plain-text fallback. An open pipeline produces it automatically from audio with Whisper, Praat and a transparent rule-based labeller. On \tbd{three} tasks (declarative questions in IViE, stress-dependent meaning in StressTest and sarcasm in MUStARD), an open 7B text model reading the annotated transcript reaches \tbd{X\%}, against \tbd{Y\%} with a plain transcript and \tbd{Z\%} for an open 7B audio-native model given the recording. Ablations show that \tbd{nuclear tones} carry most of the gain. Code, specification and prompts are released under open licences.
+\end{abstract}
+
+\section{Introduction}
+Intonation distinguishes questions from statements, signals contrast and conveys attitude. Speech recognisers return words, so this information is lost before a text model sees it. Audio-native models such as GPT-4o audio, Gemini and Qwen2-Audio take the waveform directly, but two problems remain. First, nobody can inspect which tonal cues the model used. Second, much of the world's language processing runs on text: logs, retrieval indices, transcripts for analysis, and models that do not accept audio. There is also evidence that audio models use prosody poorly: on StressTest, gpt-4o-audio chose the stress-dependent meaning correctly only 58.7\% of the time, while a cascade of a stress detector and a text model reached 82.5\% \citep{yosha2025stresstest}, and probing shows that audio-language models encode prosody but underuse it \citep{peng2026represented}.
+
+We ask whether a written intonation layer, readable by people and by text models, closes this gap. Our contributions are: (1) a minimal two-layer notation, specification v0.1, using only existing IPA and extIPA symbols with ASCII fallbacks; (2) an open pipeline that produces it from audio; and (3) a benchmark comparing plain, annotated and audio-native conditions on three tasks, with cue ablations.
+
+\section{Related work}
+ToBI \citep{silverman1992tobi} is the standard phonological annotation for English intonation, and AuToBI \citep{rosenberg2010autobi} predicts it automatically; its labels are designed for linguists rather than for readers or language models. The British tonetic tradition writes nuclear tones inline with arrows, and the IPA provides global rise and fall marks and phrase boundaries \citep{ipa1999handbook}. WhiStress adds sentence-stress detection to Whisper \citep{yosha2025whistress}, and StressTest shows that text models given stress labels outperform audio models on stress reasoning \citep{yosha2025stresstest}. Our work generalises this result from stress to tone, phrasing and pauses, in one notation. \tbd{Add Wav2ToBI, Polytonia, ProsodyLM and NVSpeech from the prior-art review, with verified references.}
+
+\section{The notation}
+The notation has two layers. The phonetic layer is the measured pitch curve, in semitones relative to the speaker's median, stored as JSON. The phonological layer is written inline (Table~\ref{tab:symbols}). A nuclear tone mark stands before the last accented word of a phrase and implies its accent; boundaries follow the phrase; orthographic punctuation is not written, so sentence type is carried only by the notation:
+
+\begin{center}
+You're ˈleaving ↘now ‖ \quad (statement)\\
+You're ˈleaving ↗now ‖ \quad (question)
+\end{center}
+
+\begin{table}[t]
+\centering\small
+\begin{tabular}{@{}llll@{}}
+\toprule
+Category & Symbol & Fallback & ToBI (approx.)\\
+\midrule
+Accent & ˈ & \texttt{'} & H*, L+H*, L*\\
+Strong emphasis & " & \texttt{"} & expanded L+H*\\
+Fall & ↘ & \texttt{\textbackslash} & H* L-L\%\\
+Rise & ↗ & \texttt{/} & L* H-H\%\\
+Fall-rise & ↘↗ & \texttt{\textbackslash/} & H* L-H\%\\
+Rise-fall & ↗↘ & \texttt{/\textbackslash} & L+H* L-L\%\\
+Level & → & \texttt{-} & H* H-L\%\\
+Minor / major break & | \, ‖ & \texttt{|} \, \texttt{||} & BI 3 / 4\\
+Pauses & (.) (..) (...) & same & --\\
+\bottomrule
+\end{tabular}
+\caption{Phonological layer of specification v0.1.}
+\label{tab:symbols}
+\end{table}
+
+\section{Pipeline}
+Words and timings come from Whisper \citep{radford2023whisper} (\texttt{small.en}); pitch from Praat \citep{boersma2024praat} through Parselmouth \citep{jadoul2018parselmouth}; pauses from an energy threshold. The labeller is deliberately transparent. A word gap of at least 0.5\,s, or the utterance end, closes an intonation phrase; a gap of at least 0.15\,s closes an intermediate phrase. A word is accented when its peak pitch exceeds the phrase median by 1.5 semitones, with a bonus for lengthening; function words need a further 3 semitones. The nuclear tone is classified from the pitch between the start of the nucleus and the end of the phrase, by comparing its start, end and turning point against a 1.5-semitone threshold. On \tbd{50} hand-checked items, the labeller agrees with manual labels on \tbd{n\%} of nuclear tones and \tbd{m\%} of boundaries.
+
+\section{Experiment}
+\textbf{Tasks.} \emph{Sentence type}: \tbd{N} IViE read declaratives and declarative questions without syntactic markers \citep{grabe2001ivie}. \emph{Stress reasoning}: the \tbd{N} StressTest items, each with two candidate meanings \citep{yosha2025stresstest}. \emph{Sarcasm}: the 690 MUStARD utterances with their dialogue context \citep{castro2019mustard}.
+
+\textbf{Conditions.} A text model (Qwen2.5-7B-Instruct \citep{qwen2025qwen25}, 4-bit) receives the plain recognised words, Whisper's punctuated output, the annotated transcript, or one part of the notation (ablations); on StressTest it also receives gold stress in our notation (oracle). An audio-native model (Qwen2-Audio-7B-Instruct \citep{chu2024qwen2audio}, 4-bit) receives the recording. Prompts are identical apart from the transcript and a fixed key to the notation, decoding is greedy, and unparsable answers count as wrong. We report accuracy with 95\% bootstrap intervals and exact McNemar tests against the plain condition.
+
+\section{Results}
+\begin{table}[t]
+\centering\small
+\begin{tabular}{@{}lccc@{}}
+\toprule
+Condition & IViE & StressTest & MUStARD\\
+\midrule
+Plain & \tbd{} & \tbd{} & \tbd{}\\
+Whisper punctuation & \tbd{} & \tbd{} & \tbd{}\\
+Annotated & \tbd{} & \tbd{} & \tbd{}\\
+\quad accents only & \tbd{} & \tbd{} & --\\
+\quad tones and breaks only & \tbd{} & \tbd{} & --\\
+\quad pauses only & \tbd{} & \tbd{} & --\\
+Oracle stress & -- & \tbd{} & --\\
+Audio-native & \tbd{} & \tbd{} & \tbd{}\\
+\bottomrule
+\end{tabular}
+\caption{Accuracy (\%). \tbd{Add 95\% intervals and mark significance against Plain.}}
+\label{tab:results}
+\end{table}
+
+\tbd{Write after the runs: headline comparison, which cue matters per task, error examples, and whether Whisper's punctuation already captures the question cue.}
+
+\section{Limitations}
+The study covers English only, uses a rule-based labeller, and compares open 7B models rather than the strongest commercial systems. IViE is read speech. MUStARD sarcasm depends heavily on dialogue context, so prosody can add only part of the signal.
+
+\section{Conclusion}
+A readable intonation layer turns prosody into text that people can check and text models can use. \tbd{Summarise the result in one sentence.} The specification, pipeline, prompts and outputs are available at \url{https://github.com/Luis-Arnold/Prosodic-Transcription}.
+
+\bibliographystyle{plainnat}
+\bibliography{refs}
+\end{document}

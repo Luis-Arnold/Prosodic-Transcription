@@ -1,0 +1,8 @@
+{
+  "title": "Prosodic Transcription: an IPA-based intonation layer for transcripts",
+  "upload_type": "software",
+  "description": "Specification v0.1 of an IPA-based notation for intonation, emphasis, phrasing and pauses, a pipeline that produces it from audio, and a benchmark comparing plain, annotated and audio-native conditions.",
+  "creators": [{"name": "Arnold, Luis"}],
+  "license": "MIT",
+  "keywords": ["prosody", "intonation", "IPA", "speech recognition", "language models"]
+}

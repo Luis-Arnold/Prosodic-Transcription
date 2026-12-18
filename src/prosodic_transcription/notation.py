@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Sequence
 
 from prosodic_transcription.model import Pause, ProsodicEvent, Transcript, Word
@@ -11,6 +12,7 @@ __all__ = [
     "BOUNDARY_LABELS",
     "TONE_LABELS",
     "pause_symbol",
+    "strip_punctuation",
     "to_notation",
 ]
 
@@ -30,8 +32,15 @@ BOUNDARY_LABELS: dict[str, tuple[str, str]] = {
     "major": ("‖", "||"),
 }
 
+_EDGE_PUNCTUATION = re.compile(r"^[^\w']+|[^\w']+$")
+
 SHORT_PAUSE_MAX = 0.3
 MEDIUM_PAUSE_MAX = 0.8
+
+
+def strip_punctuation(text: str) -> str:
+    """Remove punctuation at the edges of a word, keeping inner apostrophes and hyphens."""
+    return _EDGE_PUNCTUATION.sub("", text.strip())
 
 
 def pause_symbol(duration: float, *, timed: bool = False) -> str:
@@ -89,7 +98,9 @@ def to_notation(
     Words are taken from ``transcript.words`` in time order. Events of kind ``accent``,
     ``tone`` and ``boundary`` are attached to words as defined in the specification;
     events of other kinds are ignored. Pauses between the first and last word are
-    rendered after the word they follow. With ``fallback=True`` the plain-text
+    rendered after the word they follow. Punctuation at the edges of words is
+    dropped (specification rule 7), since sentence type is carried by the
+    notation. With ``fallback=True`` the plain-text
     fallback symbols are used; with ``timed_pauses=True`` pauses show their duration.
     """
     words = sorted(transcript.words, key=lambda w: (w.start, w.end))
@@ -136,7 +147,7 @@ def to_notation(
             prefix += TONE_LABELS[tone][column]
         elif accent == "accent":
             prefix += ACCENT_LABELS["accent"][column]
-        tokens.append(prefix + word.text.strip())
+        tokens.append(prefix + strip_punctuation(word.text))
 
         boundary = boundaries.get(index)
         if boundary is not None:
