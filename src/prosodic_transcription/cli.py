@@ -9,20 +9,24 @@ from pathlib import Path
 
 from prosodic_transcription.asr import load_model
 from prosodic_transcription.model import Transcript
+from prosodic_transcription.notation import to_notation
 from prosodic_transcription.pipeline import transcribe_file
 from prosodic_transcription.ssml import to_ssml
 from prosodic_transcription.textgrid import to_textgrid
 
 __all__ = ["build_parser", "main"]
 
-_FORMATS = ("json", "textgrid", "ssml")
+_FORMATS = ("json", "textgrid", "ssml", "text", "text-ascii")
 
 
 def build_parser() -> argparse.ArgumentParser:
     """Create the argument parser for ``prosodic-transcription``."""
     parser = argparse.ArgumentParser(
         prog="prosodic-transcription",
-        description="Transcribe an audio file into JSON, TextGrid, or SSML.",
+        description=(
+            "Transcribe an audio file into JSON, TextGrid, SSML, or inline prosodic notation "
+            "(text, or text-ascii for plain-text fallback symbols)."
+        ),
     )
     parser.add_argument(
         "input",
@@ -78,6 +82,10 @@ def _format_transcript(transcript: Transcript, fmt: str) -> str:
         rendered = to_textgrid(transcript)
     elif fmt == "ssml":
         rendered = to_ssml(transcript)
+    elif fmt == "text":
+        rendered = to_notation(transcript)
+    elif fmt == "text-ascii":
+        rendered = to_notation(transcript, fallback=True)
     else:
         raise ValueError(f"Unsupported format: {fmt!r}")
 

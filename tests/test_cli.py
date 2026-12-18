@@ -129,7 +129,7 @@ def test_default_json_stdout_utf8_and_progress_on_stderr(
     assert validate_transcript(transcript.to_dict()) == []
     assert [w.text for w in transcript.words] == ["café", "日本語"]
     assert len(transcript.pauses) == 1
-    assert transcript.events == ()
+    assert {e.kind for e in transcript.events} <= {"accent", "tone", "boundary"}
 
 
 def test_stdout_writes_utf8_even_with_ascii_stream(
@@ -432,3 +432,33 @@ def test_failure_loading_model(
     assert _error_lines(captured.err) == 1
     assert "nonsense" in captured.err
     assert "internet connection" in captured.err
+
+
+def test_text_formats_render_inline_notation(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    wav_path = _write_wav(tmp_path / "text.wav", duration=2.0)
+    model = _FakeModel(
+        [
+            _FakeSegment(
+                words=[
+                    _FakeWord("hello", 0.05, 0.55, 0.9),
+                    _FakeWord("world", 1.25, 1.85, 0.9),
+                ]
+            )
+        ]
+    )
+    _patch_load_model(monkeypatch, model)
+
+    assert main([str(wav_path), "--format", "text"]) == 0
+    unicode_out = capsys.readouterr().out
+    assert main([str(wav_path), "--format", "text-ascii"]) == 0
+    ascii_out = capsys.readouterr().out
+
+    assert unicode_out.endswith("\n") and ascii_out.endswith("\n")
+    assert "hello" in unicode_out and "world" in unicode_out
+    assert unicode_out.count("\u2016") == 2
+    assert ascii_out.count("||") == 2
+    assert ascii_out.isascii()

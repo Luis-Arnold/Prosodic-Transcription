@@ -275,13 +275,53 @@ def test_overlap_raises_naming_tier_and_item() -> None:
     assert "pauses" in msg
     assert repr(p2) in msg
 
-    e1 = ProsodicEvent(kind="accent", label="H*", start=0.0, end=0.5)
-    e2 = ProsodicEvent(kind="accent", label="L*", start=0.49, end=0.9)
-    with pytest.raises(ValueError) as exc_info:
-        to_textgrid(Transcript(audio=AudioInfo(duration=1.5, sample_rate=16000), events=[e1, e2]))
-    msg = str(exc_info.value)
-    assert "events" in msg
-    assert "L*" in msg
+
+def test_overlapping_events_go_to_extra_tiers_and_round_trip(tmp_path: Path) -> None:
+    e1 = ProsodicEvent(kind="accent", label="accent", start=0.0, end=0.5)
+    e2 = ProsodicEvent(kind="tone", label="fall", start=0.0, end=0.5)
+    e3 = ProsodicEvent(kind="accent", label="emphasis", start=0.49, end=0.9)
+    transcript = Transcript(audio=AudioInfo(duration=1.5, sample_rate=16000), events=[e1, e2, e3])
+    grid_text = to_textgrid(transcript)
+
+    tg_path = tmp_path / "lanes.TextGrid"
+    tg_path.write_text(grid_text, encoding="utf-8")
+    grid = parselmouth.read(str(tg_path))
+    names = [
+        parselmouth.praat.call(grid, "Get tier name", i)
+        for i in range(1, parselmouth.praat.call(grid, "Get number of tiers") + 1)
+    ]
+    assert names == ["words", "pauses", "events", "events 2", "events 3"]
+
+    parsed = from_textgrid(grid_text, sample_rate=16000)
+    assert sorted((e.kind, e.label, e.start) for e in parsed.events) == sorted(
+        (e.kind, e.label, e.start) for e in (e1, e2, e3)
+    )
+
+
+def test_zero_length_events_go_to_point_tier(tmp_path: Path) -> None:
+    accent = ProsodicEvent(kind="accent", label="accent", start=0.2, end=0.5)
+    boundary = ProsodicEvent(kind="boundary", label="major", start=0.5, end=0.5)
+    transcript = Transcript(
+        audio=AudioInfo(duration=1.0, sample_rate=16000), events=[boundary, accent]
+    )
+    grid_text = to_textgrid(transcript)
+
+    tg_path = tmp_path / "points.TextGrid"
+    tg_path.write_text(grid_text, encoding="utf-8")
+    grid = parselmouth.read(str(tg_path))
+    assert parselmouth.praat.call(grid, "Get tier name", 4) == "event points"
+    assert parselmouth.praat.call(grid, "Get number of points", 4) == 1
+    assert parselmouth.praat.call(grid, "Get label of point", 4, 1) == "boundary:major"
+
+    parsed = from_textgrid(grid_text, sample_rate=16000)
+    assert [(e.kind, e.label, e.start, e.end) for e in parsed.events] == [
+        ("accent", "accent", 0.2, 0.5),
+        ("boundary", "major", 0.5, 0.5),
+    ]
+
+    late = ProsodicEvent(kind="boundary", label="major", start=1.2, end=1.2)
+    with pytest.raises(ValueError, match="event points"):
+        to_textgrid(Transcript(audio=AudioInfo(duration=1.0, sample_rate=16000), events=[late]))
 
 
 def test_zero_length_item_raises_naming_tier_and_item() -> None:
@@ -298,13 +338,6 @@ def test_zero_length_item_raises_naming_tier_and_item() -> None:
     msg = str(exc_info.value)
     assert "pauses" in msg
     assert repr(pause) in msg
-
-    event = ProsodicEvent(kind="boundary", label="final", start=0.5, end=0.5)
-    with pytest.raises(ValueError) as exc_info:
-        to_textgrid(Transcript(audio=AudioInfo(duration=1.0, sample_rate=16000), events=[event]))
-    msg = str(exc_info.value)
-    assert "events" in msg
-    assert "final" in msg
 
 
 def test_item_beyond_duration_raises_naming_tier_and_item() -> None:

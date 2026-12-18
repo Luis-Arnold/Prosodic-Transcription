@@ -15,6 +15,8 @@ _T = TypeVar("_T", Word, Pause, ProsodicEvent)
 _FLOAT_RE = re.compile(r"[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?")
 _INT_RE = re.compile(r"\d+")
 _KNOWN_TIERS = frozenset({"words", "pauses", "events"})
+_EVENT_LANE = re.compile(r"^events (\d+)$")
+_POINT_TIER = "event points"
 
 
 def _escape_praat_string(text: str) -> str:
@@ -91,29 +93,97 @@ def _render_interval_tier(
     return lines
 
 
+def _render_text_tier(
+    index: int,
+    name: str,
+    duration: float,
+    points: Sequence[tuple[float, str]],
+) -> list[str]:
+    """Render one TextTier (point tier) block in Praat long TextGrid format."""
+    lines = [
+        f"    item [{index}]:",
+        '        class = "TextTier"',
+        f'        name = "{_escape_praat_string(name)}"',
+        "        xmin = 0",
+        f"        xmax = {_format_number(duration)}",
+        f"        points: size = {len(points)}",
+    ]
+    for pt_index, (time, mark) in enumerate(points, start=1):
+        lines.append(f"        points [{pt_index}]:")
+        lines.append(f"            number = {_format_number(time)}")
+        lines.append(f'            mark = "{_escape_praat_string(mark)}"')
+    return lines
+
+
+def _event_lanes(events: Sequence[ProsodicEvent]) -> list[list[ProsodicEvent]]:
+    """Distribute interval events over the fewest non-overlapping lanes, in time order."""
+    lanes: list[list[ProsodicEvent]] = []
+    for event in sorted(events, key=lambda e: (e.start, e.end)):
+        for lane in lanes:
+            if event.start >= lane[-1].end:
+                lane.append(event)
+                break
+        else:
+            lanes.append([event])
+    return lanes or [[]]
+
+
 def to_textgrid(transcript: Transcript) -> str:
     """Serialize a transcript to Praat's long ("full text") TextGrid format.
 
-    Produces three interval tiers covering ``[0, transcript.audio.duration]`` in
+    Produces interval tiers covering ``[0, transcript.audio.duration]`` in
     order: ``words`` (``Word.text``), ``pauses`` (``"pause"``), and ``events``
-    (``"kind:label"``). Gaps are filled with empty intervals and double quotes
-    are escaped by doubling them.
+    (``"kind:label"``). Events that overlap, such as an accent and a nuclear tone
+    on the same word, are spread over further tiers named ``events 2``,
+    ``events 3`` and so on. Zero-length events, such as phrase boundaries, go to a
+    point tier named ``event points``, written only when there are any. Gaps are
+    filled with empty intervals and double quotes are escaped by doubling them.
 
     Raises:
-        ValueError: If any tier contains overlapping items, zero-length items,
-            or items ending after ``transcript.audio.duration``.
+        ValueError: If the words or pauses tier contains overlapping items, any
+            interval tier contains zero-length items, or any item ends after
+            ``transcript.audio.duration``.
     """
     duration = transcript.audio.duration
-    tiers = [
-        ("words", _build_tier_intervals("words", transcript.words, duration, lambda w: w.text)),
-        ("pauses", _build_tier_intervals("pauses", transcript.pauses, duration, lambda _: "pause")),
+    interval_events = [e for e in transcript.events if e.end > e.start]
+    point_events = sorted(
+        (e for e in transcript.events if e.end <= e.start), key=lambda e: (e.start, e.kind)
+    )
+    for event in point_events:
+        if event.start > duration:
+            raise ValueError(
+                f"Item in tier {_POINT_TIER!r} is after audio duration ({duration}): {event!r}"
+            )
+
+    tiers: list[tuple[str, str, list]] = [
         (
-            "events",
-            _build_tier_intervals(
-                "events", transcript.events, duration, lambda e: f"{e.kind}:{e.label}"
-            ),
+            "IntervalTier",
+            "words",
+            _build_tier_intervals("words", transcript.words, duration, lambda w: w.text),
+        ),
+        (
+            "IntervalTier",
+            "pauses",
+            _build_tier_intervals("pauses", transcript.pauses, duration, lambda _: "pause"),
         ),
     ]
+    for lane_index, lane in enumerate(_event_lanes(interval_events), start=1):
+        name = "events" if lane_index == 1 else f"events {lane_index}"
+        tiers.append(
+            (
+                "IntervalTier",
+                name,
+                _build_tier_intervals(name, lane, duration, lambda e: f"{e.kind}:{e.label}"),
+            )
+        )
+    if point_events:
+        tiers.append(
+            (
+                "TextTier",
+                _POINT_TIER,
+                [(e.start, f"{e.kind}:{e.label}") for e in point_events],
+            )
+        )
 
     lines = [
         'File type = "ooTextFile"',
@@ -125,8 +195,11 @@ def to_textgrid(transcript: Transcript) -> str:
         f"size = {len(tiers)}",
         "item []:",
     ]
-    for index, (name, intervals) in enumerate(tiers, start=1):
-        lines.extend(_render_interval_tier(index, name, duration, intervals))
+    for index, (tier_class, name, items) in enumerate(tiers, start=1):
+        if tier_class == "IntervalTier":
+            lines.extend(_render_interval_tier(index, name, duration, items))
+        else:
+            lines.extend(_render_text_tier(index, name, duration, items))
 
     return "\n".join(lines) + "\n"
 
@@ -281,8 +354,11 @@ class _TextGridParser:
             prev_xmax = iv_xmax
         return intervals
 
-    def _skip_text_tier(self, tier_name: str, tier_xmin: float, tier_xmax: float) -> None:
+    def _parse_text_tier(
+        self, tier_name: str, tier_xmin: float, tier_xmax: float
+    ) -> list[tuple[float, float, str]]:
         count = self._read_int_field("points: size")
+        points: list[tuple[float, float, str]] = []
         prev_time: float | None = None
         for idx in range(1, count + 1):
             self._expect_indexed_header("points", idx)
@@ -295,7 +371,7 @@ class _TextGridParser:
                 raise ValueError(
                     f"Expected 'number' or 'time' in TextTier {tier_name!r} at position {self._pos}"
                 )
-            self._read_string_field("mark")
+            mark = self._read_string_field("mark")
             if time < tier_xmin or time > tier_xmax:
                 raise ValueError(
                     f"Point time {time} out of bounds for tier {tier_name!r} "
@@ -304,6 +380,8 @@ class _TextGridParser:
             if prev_time is not None and time < prev_time:
                 raise ValueError(f"Unsorted point time {time} in tier {tier_name!r}")
             prev_time = time
+            points.append((time, time, mark))
+        return points
 
     def parse(self) -> tuple[float, dict[str, list[tuple[float, float, str]]]]:
         """Parse the full TextGrid and return ``(duration, known_tiers)``."""
@@ -353,14 +431,18 @@ class _TextGridParser:
 
             if tier_class == "IntervalTier":
                 intervals = self._parse_interval_tier(tier_name, tier_xmin, tier_xmax)
-                if tier_name in _KNOWN_TIERS:
+                if tier_name in _KNOWN_TIERS or _EVENT_LANE.match(tier_name):
                     if tier_name in tiers:
                         raise ValueError(f"Duplicate tier {tier_name!r} in TextGrid")
                     tiers[tier_name] = intervals
             elif tier_class == "TextTier":
-                if tier_name in _KNOWN_TIERS:
+                if tier_name in _KNOWN_TIERS or _EVENT_LANE.match(tier_name):
                     raise ValueError(f"Tier {tier_name!r} must be an IntervalTier, got 'TextTier'")
-                self._skip_text_tier(tier_name, tier_xmin, tier_xmax)
+                points = self._parse_text_tier(tier_name, tier_xmin, tier_xmax)
+                if tier_name == _POINT_TIER:
+                    if tier_name in tiers:
+                        raise ValueError(f"Duplicate tier {tier_name!r} in TextGrid")
+                    tiers[tier_name] = points
             else:
                 raise ValueError(f"Unsupported tier class {tier_class!r} for tier {tier_name!r}")
 
@@ -376,7 +458,8 @@ class _TextGridParser:
 def from_textgrid(text: str, *, sample_rate: int) -> Transcript:
     """Parse a Praat long ("full text") TextGrid string into a :class:`Transcript`.
 
-    Reads the ``words``, ``pauses``, and ``events`` interval tiers, ignores
+    Reads the ``words``, ``pauses``, ``events`` and ``events N`` interval tiers
+    and the ``event points`` point tier, ignores
     empty intervals and unknown tiers, and splits event text at the first ``:``
     into ``(kind, label)``.
 
@@ -403,17 +486,26 @@ def from_textgrid(text: str, *, sample_rate: int) -> Transcript:
         Pause(start=xmin, end=xmax) for xmin, xmax, label in tiers.get("pauses", ()) if label != ""
     )
 
+    event_tiers = sorted(
+        (name for name in tiers if name == "events" or _EVENT_LANE.match(name)),
+        key=lambda name: 1 if name == "events" else int(name.split()[1]),
+    )
+    if _POINT_TIER in tiers:
+        event_tiers.append(_POINT_TIER)
+
     event_list: list[ProsodicEvent] = []
-    for xmin, xmax, label in tiers.get("events", ()):
-        if label == "":
-            continue
-        if ":" not in label:
-            raise ValueError(
-                f"Malformed event interval in tier 'events' [{xmin}, {xmax}]: "
-                f"missing ':' in {label!r}"
-            )
-        kind, event_label = label.split(":", 1)
-        event_list.append(ProsodicEvent(kind=kind, label=event_label, start=xmin, end=xmax))
+    for tier_name in event_tiers:
+        for xmin, xmax, label in tiers[tier_name]:
+            if label == "":
+                continue
+            if ":" not in label:
+                raise ValueError(
+                    f"Malformed event in tier {tier_name!r} [{xmin}, {xmax}]: "
+                    f"missing ':' in {label!r}"
+                )
+            kind, event_label = label.split(":", 1)
+            event_list.append(ProsodicEvent(kind=kind, label=event_label, start=xmin, end=xmax))
+    event_list.sort(key=lambda e: (e.start, e.end))
 
     return Transcript(
         audio=audio,

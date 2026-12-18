@@ -107,7 +107,10 @@ def test_transcribe_file_end_to_end(tmp_path: Path, capsys: pytest.CaptureFixtur
         Word(text="hello", start=0.05, end=0.55, confidence=0.95),
         Word(text="world", start=1.25, end=1.9, confidence=0.88),
     )
-    assert transcript.events == ()
+    boundaries = [(e.label, e.start) for e in transcript.events if e.kind == "boundary"]
+    assert boundaries == [("major", 0.55), ("major", 1.9)]
+    assert {e.kind for e in transcript.events} <= {"accent", "tone", "boundary"}
+    assert transcribe_file(wav_path, model=model, label=False).events == ()
 
     voiced_hz = [point.hz for point in transcript.pitch if point.hz is not None]
     assert len(voiced_hz) > 10
