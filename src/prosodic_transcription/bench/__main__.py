@@ -27,6 +27,7 @@ from prosodic_transcription.bench.run import (
     transcribe_items,
     write_jsonl,
 )
+from prosodic_transcription.model import Transcript
 
 
 def _load_items(args: argparse.Namespace) -> list[Item]:
@@ -36,7 +37,7 @@ def _load_items(args: argparse.Namespace) -> list[Item]:
         from datasets import Audio, load_dataset
 
         rows = load_dataset("slprl/StressTest", split="test").cast_column(
-            "audio", Audio(sampling_rate=16000)
+            "audio", Audio(decode=False)
         )
         return load_stresstest(rows, Path(args.work_dir) / "stresstest_audio")
     return load_mustard(args.mustard_json, args.mustard_audio)
@@ -51,25 +52,46 @@ def _cmd_run(args: argparse.Namespace) -> int:
         items = items[: args.limit]
     print(f"{len(items)} items for task {args.task}.", file=sys.stderr)
 
-    whisper = load_model(args.whisper)
+    whisper = None
+
+    def transcribe(item: Item) -> Transcript:
+        nonlocal whisper
+        if whisper is None:  # loaded only if an item is not cached yet
+            whisper = load_model(args.whisper, device=args.whisper_device)
+        return transcribe_file(item.audio, model=whisper)
+
     transcripts = transcribe_items(
         items,
-        lambda item: transcribe_file(item.audio, model=whisper),
+        transcribe,
         Path(args.work_dir) / f"transcripts_{args.task}",
     )
 
     out = Path(args.out)
     out.parent.mkdir(parents=True, exist_ok=True)
     conditions = [c for c in args.conditions.split(",") if c]
+    # Each condition is written as soon as it is complete, and answers already in the
+    # results file are not asked again, so an interrupted run can be continued.
+    done = (
+        {(r["model"], r["condition"], r["id"]) for r in read_jsonl(out)} if out.exists() else set()
+    )
+
+    def pending(model_id: str, condition: str) -> list[Item]:
+        return [item for item in items if (model_id, condition, item.id) not in done]
+
     if args.text_model:
         from prosodic_transcription.bench.backends import TransformersTextModel
 
         model = TransformersTextModel(args.text_model, load_in_4bit=args.load_in_4bit)
-        write_jsonl(run_text(items, transcripts, conditions, model), out)
+        for condition in conditions:
+            todo = pending(args.text_model, condition)
+            write_jsonl(run_text(todo, transcripts, [condition], model), out)
+            print(f"Finished {condition}: {len(todo)} items.", file=sys.stderr)
     if args.audio_model:
         from prosodic_transcription.bench.backends import Qwen2AudioModel
 
-        write_jsonl(run_audio(items, Qwen2AudioModel(args.audio_model)), out)
+        todo = pending(args.audio_model, "audio")
+        if todo:
+            write_jsonl(run_audio(todo, Qwen2AudioModel(args.audio_model)), out)
     print(f"Wrote results to {out}.", file=sys.stderr)
     return 0
 
@@ -92,6 +114,12 @@ def main(argv: Sequence[str] | None = None) -> int:
     run.add_argument("--mustard-json", help="sarcasm_data.json (sarcasm).")
     run.add_argument("--mustard-audio", help="Folder of <id>.wav files (sarcasm).")
     run.add_argument("--whisper", default="small.en")
+    run.add_argument(
+        "--whisper-device",
+        choices=("auto", "cpu", "cuda"),
+        default="auto",
+        help="Use cpu to keep GPU memory free for the language models.",
+    )
     run.add_argument("--text-model", default=None)
     run.add_argument("--audio-model", default=None)
     run.add_argument("--conditions", default=",".join(TEXT_CONDITIONS))

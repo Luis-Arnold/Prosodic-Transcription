@@ -7,6 +7,7 @@ is redistributed with this repository; result files carry item IDs only.
 from __future__ import annotations
 
 import csv
+import io
 import json
 from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass, field
@@ -90,11 +91,26 @@ def load_manifest(path: str | Path, *, task: str = "sentence_type") -> list[Item
     return items
 
 
+def _decode_16k(data: bytes) -> tuple[Any, int]:
+    """Decode an audio file held in memory to 16 kHz mono samples."""
+    import soundfile as sf
+
+    samples, rate = sf.read(io.BytesIO(data), dtype="float64", always_2d=True)
+    mono = samples.mean(axis=1)
+    if rate != 16000:
+        import librosa
+
+        mono = librosa.resample(mono, orig_sr=rate, target_sr=16000)
+    return mono, 16000
+
+
 def load_stresstest(rows: Iterable[Mapping[str, Any]], audio_dir: str | Path) -> list[Item]:
     """Convert StressTest rows into items, writing each clip to ``audio_dir``.
 
     ``rows`` is the ``test`` split as loaded with
-    ``datasets.load_dataset("slprl/StressTest", split="test")`` and cast to 16 kHz.
+    ``datasets.load_dataset("slprl/StressTest", split="test")``. Audio may be decoded
+    (``array`` and ``sampling_rate``) or raw (``bytes``); raw audio is decoded with
+    ``soundfile`` and written as 16 kHz mono, which avoids the ``torchcodec`` dependency.
     Each row has ``transcription_id``, ``transcription``, ``audio``,
     ``possible_answers``, ``label`` and ``stress_pattern``.
     """
@@ -108,7 +124,11 @@ def load_stresstest(rows: Iterable[Mapping[str, Any]], audio_dir: str | Path) ->
         audio = row["audio"]
         path = out / f"{item_id}.wav"
         if not path.exists():
-            sf.write(path, audio["array"], audio["sampling_rate"])
+            if "array" in audio:
+                samples, rate = audio["array"], audio["sampling_rate"]
+            else:
+                samples, rate = _decode_16k(audio["bytes"])
+            sf.write(path, samples, rate)
         items.append(
             Item(
                 id=item_id,

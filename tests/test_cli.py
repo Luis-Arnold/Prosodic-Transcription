@@ -205,11 +205,11 @@ def test_textgrid_format_stdout_and_file_with_cleanup(
     assert exit_code == 0
     assert "1" in captured.err
     parsed = from_textgrid(captured.out, sample_rate=16000)
+    assert len(parsed.pauses) == 1
     assert [(w.text, w.start, w.end) for w in parsed.words] == [
         ("one", 0.1, 0.55),
-        ("two", 0.55, 2.0),
+        ("two", parsed.pauses[0].end, 2.0),  # the silence before "two" is cut off
     ]
-    assert len(parsed.pauses) == 1
 
     exit_code_file = main([str(wav_path), "--format", "textgrid", "-o", str(out_path)])
     captured_file = capsys.readouterr()

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import io
 import json
 from pathlib import Path
 
@@ -200,6 +201,13 @@ def test_loaders(tmp_path: Path) -> None:
     assert stress.label == "2"
     assert stress.stressed_words == ("take",)
     assert sf.info(stress.audio).samplerate == 16000
+
+    raw = io.BytesIO()
+    sf.write(raw, np.zeros((1600, 2)), 16000, format="WAV")
+    rows[0]["audio"] = {"bytes": raw.getvalue(), "path": None}
+    (stress,) = load_stresstest(rows, tmp_path / "raw")
+    assert sf.info(stress.audio).samplerate == 16000
+    assert sf.info(stress.audio).channels == 1
 
     data = {
         "1_60": {
