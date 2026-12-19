@@ -11,6 +11,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - A prosody layer beside ordinary text (`build_layer`, `--format layer` and `--format layer-json`): stress, pitch height, pitch movement, length, loudness and pauses for each word, with the raw measurements.
 - A quick feasibility test of the layer on CREMA-D in `experiments/prosody_layer`.
 
+- The benchmark writes each condition as soon as it is complete and continues an interrupted run. `--whisper-device cpu` keeps GPU memory free for the language models.
+
+### Fixed
+
+- The pipeline cuts detected silence from the edges of words. Whisper counts silence as part of the neighbouring word, so the silence at the start of a recording was written as a pause after the first word, and real phrase breaks were hidden.
+- The StressTest loader decodes audio with `soundfile`, so it no longer needs `torchcodec`.
+
 ## [0.1.0] - 2026-12-18
 
 ### Added

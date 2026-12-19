@@ -47,6 +47,7 @@ class TransformersTextModel:
             from transformers import BitsAndBytesConfig
 
             kwargs["quantization_config"] = BitsAndBytesConfig(load_in_4bit=True)
+            kwargs["device_map"] = {"": 0}  # 4-bit layers cannot be offloaded to the CPU
         self._model = AutoModelForCausalLM.from_pretrained(model_id, **kwargs)
         self._max_new_tokens = max_new_tokens
 
@@ -88,6 +89,7 @@ class Qwen2AudioModel:
             from transformers import BitsAndBytesConfig
 
             kwargs["quantization_config"] = BitsAndBytesConfig(load_in_4bit=True)
+            kwargs["device_map"] = {"": 0}  # 4-bit layers cannot be offloaded to the CPU
         self._model = Qwen2AudioForConditionalGeneration.from_pretrained(model_id, **kwargs)
         self._max_new_tokens = max_new_tokens
 
