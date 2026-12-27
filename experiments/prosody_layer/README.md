@@ -48,9 +48,25 @@ With the emotion labels shuffled, the layer scores 16.2%. The random forest give
 
 Single listeners who heard the same recordings named the acted emotion in 39.9% of 20,117 answers. This gives a sense of difficulty and is not a contest: the listeners had no training on these actors and labels, and the classifier had both training examples and the speaker's usual voice.
 
+## Can a language model read it without training?
+
+Not this one. `Qwen2.5-7B-Instruct` (4-bit) read 360 of the recordings, 60 for each emotion, with a key to the notation, and chose one of the six emotions. Guessing gives 16.7%.
+
+| What the model reads | Correct | After removing its general preference |
+| --- | --- | --- |
+| Words only | 16.7% | 19.7% |
+| v0.1 inline notation | 16.4% | 16.9% |
+| Layer in symbols | 16.7% | 18.3% |
+| Layer described in plain words | 19.4% | 23.6% |
+| Layer in plain words, with six labelled examples | 21.1% | 24.4% |
+
+The margin of error is about 4 points. No condition differs significantly from words only. With symbols the model answered "neutral" for every recording. The second column subtracts the model's average score for each emotion before choosing. The trained classifier names 61.4% of the same 360 recordings correctly, so the information is in the layer and this model does not use it.
+
+The answers are in `language_model_answers.jsonl`; `language_model.py summarise` prints the table. The prompts in `language_model_items.jsonl` contain transcripts derived from CREMA-D, which is under the Open Database License.
+
 ## What this does not show
 
-- Whether a language model can read the layer without training. The StressTest benchmark asks that question.
+- Whether a larger language model, or one trained on the layer, can read it.
 - Whether the layer captures meaning, such as question or statement, or which word is contrasted.
 - Whether it works on spontaneous speech. These are actors reading short sentences.
 

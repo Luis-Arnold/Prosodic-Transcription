@@ -405,7 +405,7 @@ def test_progress_is_printed_before_each_long_step(
             seen.append(capsys.readouterr().err)
             return super().transcribe(audio, **kwargs)
 
-    def _load(name: str) -> _FakeModel:
+    def _load(name: str, **_kwargs: Any) -> _FakeModel:
         seen.append(capsys.readouterr().err)
         return _SpyModel([])
 
@@ -500,3 +500,39 @@ def test_layer_format_without_words_fails_clearly(
 
     assert main([str(wav), "--format", "layer"]) == 1
     assert "Could not build the prosody layer" in capsys.readouterr().err
+
+
+class _NoCudaModel(_FakeModel):
+    def transcribe(self, *args: Any, **kwargs: Any) -> tuple[Iterable[_FakeSegment], Any]:
+        raise RuntimeError("Library cublas64_12.dll is not found or cannot be loaded")
+
+
+def _patch_missing_cuda(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """Make every device except the CPU fail as it does without the CUDA libraries."""
+    devices: list[str] = []
+    segments = [_FakeSegment([_FakeWord("Hello", 0.0, 0.6)])]
+
+    def _load(name: str, *, device: str) -> _FakeModel:
+        devices.append(device)
+        return _FakeModel(segments) if device == "cpu" else _NoCudaModel(segments)
+
+    monkeypatch.setattr(cli, "load_model", _load)
+    return devices
+
+
+def test_missing_cuda_library_falls_back_to_the_cpu(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capfdbinary: pytest.CaptureFixture[bytes]
+) -> None:
+    devices = _patch_missing_cuda(monkeypatch)
+    assert main([str(_write_wav(tmp_path / "clip.wav")), "--format", "text"]) == 0
+    assert devices == ["auto", "cpu"]
+    assert b"Hello" in capfdbinary.readouterr().out
+
+
+def test_chosen_device_is_not_replaced(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    devices = _patch_missing_cuda(monkeypatch)
+    assert main([str(_write_wav(tmp_path / "clip.wav")), "--device", "cuda"]) == 1
+    assert devices == ["cuda"]
+    assert "Try --device cpu" in capsys.readouterr().err

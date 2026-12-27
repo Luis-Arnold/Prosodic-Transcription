@@ -9,8 +9,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Added
 
 - A prosody layer beside ordinary text (`build_layer`, `--format layer` and `--format layer-json`): stress, pitch height, pitch movement, length, loudness and pauses for each word, with the raw measurements.
+- `--device` for speech recognition. The default falls back to the CPU when the CUDA libraries are missing.
 - A quick feasibility test of the layer on CREMA-D in `experiments/prosody_layer`.
-
 - The benchmark writes each condition as soon as it is complete and continues an interrupted run. `--whisper-device cpu` keeps GPU memory free for the language models.
 
 ### Fixed

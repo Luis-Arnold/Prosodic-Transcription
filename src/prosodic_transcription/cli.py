@@ -56,6 +56,12 @@ def build_parser() -> argparse.ArgumentParser:
         help="Whisper model name for speech recognition (default: small.en).",
     )
     parser.add_argument(
+        "--device",
+        choices=("auto", "cpu", "cuda"),
+        default="auto",
+        help="Where to run speech recognition (default: auto, which falls back to the CPU).",
+    )
+    parser.add_argument(
         "--force",
         action="store_true",
         help="Overwrite the output file if it already exists.",
@@ -142,7 +148,7 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     _progress(f"Loading speech model {args.model} (downloaded on first use)...")
     try:
-        model = load_model(args.model)
+        model = load_model(args.model, device=args.device)
     except ImportError as exc:
         detail = _single_line(str(exc))
         if "asr" in detail.lower():
@@ -162,7 +168,16 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     _progress(f"Transcribing {input_path.name}...")
     try:
-        transcript = transcribe_file(input_path, model=model)
+        try:
+            transcript = transcribe_file(input_path, model=model)
+        except RuntimeError as exc:
+            # A graphics card without the CUDA libraries fails only once recognition starts.
+            if args.device != "auto":
+                _error(f"Speech recognition failed: {exc}. Try --device cpu.")
+                return 1
+            _progress(f"Speech recognition failed ({_single_line(str(exc))}). Trying the CPU...")
+            model = load_model(args.model, device="cpu")
+            transcript = transcribe_file(input_path, model=model)
     except FileNotFoundError:
         _error(f"Input file not found: {input_path}. Check the path and try again.")
         return 1
