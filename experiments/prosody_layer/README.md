@@ -64,11 +64,46 @@ The margin of error is about 4 points. No condition differs significantly from w
 
 The answers are in `language_model_answers.jsonl`; `language_model.py summarise` prints the table. The prompts in `language_model_items.jsonl` contain transcripts derived from CREMA-D, which is under the Open Database License.
 
+## A small model that says how it sounds
+
+`prosodic_transcription.impression` turns the layer of an utterance into a plain statement such as "sounds angry", "sounds sad or disgusted" or "no clear emotion". It is a network with one hidden layer of 32 units and 11 kB of weights. It reads 34 summary values of the layer and never the words.
+
+It was tested on 6,962 aligned recordings with twelve sentences. Every guess comes from a model trained without that speaker and without that sentence, which is stricter than the test above.
+
+| | |
+| --- | --- |
+| Correct emotion out of six | 51.6% (±1.6) |
+| States one emotion | 40.9% of recordings, right in 65.6% of them |
+| States two emotions | 40.1% of recordings, one of them right in 73.8% |
+| States no clear emotion | the remaining 19.0% |
+| Without the speaker's usual voice | 33.6% correct, so the program then makes no statement |
+
+Anger is recognised best and disgust worst. "Happy" and "angry" are often confused, because both are loud and high.
+
+## Weights written by a language model
+
+Two side experiments after [weight-space programming](https://arxiv.org/abs/2611.13758), with a linear model on the same 34 values and 1,603 recordings of 21 separate speakers. Another 14 speakers were used for choices.
+
+**Writing the weights from knowledge alone.** Claude Opus 5.6 wrote all weights (`written_weights.py`) before any training on these features. They were committed first. They score 43.0% without a single labelled example.
+
+| Labelled examples | Trained from zero | Trained from the written weights |
+| --- | --- | --- |
+| 0 | 16.7% (guessing) | 43.0% |
+| 6 | 27.7% | 42.7% |
+| 30 | 36.0% | 43.9% |
+| 120 | 44.4% | 46.9% |
+| 600 | 51.7% | 51.7% |
+| 4,292 | 55.5% | 55.1% |
+
+Values are means of 20 random draws. The strength of the regularisation was chosen on the 14 speakers for both columns.
+
+**Improving trained weights.** Claude read the trained weights and their mistakes and proposed twelve edits (`edit_weights.py`). Two raised the score of the 14 speakers, from 54.5% to 54.9%. On the 21 test speakers they lowered it from 55.5% to 53.4% (p < 0.001). One attempt with one language model does not settle the question, but it agrees with the paper, where no model improved a well-trained network.
+
 ## What this does not show
 
 - Whether a larger language model, or one trained on the layer, can read it.
 - Whether the layer captures meaning, such as question or statement, or which word is contrasted.
-- Whether it works on spontaneous speech. These are actors reading short sentences.
+- Whether it works on spontaneous speech. These are actors reading short sentences. The small model's statements have not been checked on natural conversation.
 
 ## Running it
 
@@ -77,4 +112,15 @@ Download `finishedResponses.csv` and the `DFA`, `IWW`, `MTI` and `TIE` files of 
 ```sh
 uv run --with pocketsphinx --with scikit-learn python experiments/prosody_layer/evaluate.py \
     path/to/AudioWAV --responses path/to/finishedResponses.csv --out results
+```
+
+For the small model, use all of `AudioWAV`:
+
+```sh
+cd experiments/prosody_layer
+python impression_model.py measure features.npz --wav-dir path/to/AudioWAV
+python impression_model.py test features.npz --out impression_test.json
+python impression_model.py compare features.npz --out impression_compare.json
+python edit_weights.py features.npz --out impression_edits.json
+python impression_model.py train features.npz
 ```

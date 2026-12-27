@@ -482,11 +482,30 @@ def test_layer_formats(
     if fmt == "layer":
         lines = out.splitlines()
         assert lines[0].split() == ["text", "Hello", "there"]
-        assert lines[-1].split() == ["pause", "0.6s", "-"]
+        assert lines[6].split() == ["pause", "0.6s", "-"]
+        assert lines[-1].startswith("Tone of voice not judged")
     else:
         data = json.loads(out)
         assert data["text"] == "Hello there"
         assert data["words"][0]["pause_after"] == pytest.approx(0.6)
+        assert data["impressions"] == []
+
+
+def test_speaker_audio_allows_a_short_recording_to_be_judged(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capfdbinary: pytest.CaptureFixture[bytes],
+) -> None:
+    wav = _write_wav(tmp_path / "clip.wav")
+    other = _write_wav(tmp_path / "other.wav")
+    segments = [_FakeSegment([_FakeWord(" Hello", 0.0, 0.6), _FakeWord(" there.", 1.2, 2.0)])]
+    _patch_load_model(monkeypatch, _FakeModel(segments))
+
+    args = [str(wav), "--format", "layer-json", "--speaker-audio", str(other)]
+    assert main(args) == 0
+    impressions = json.loads(capfdbinary.readouterr().out)["impressions"]
+    assert [i["text"] for i in impressions] == ["Hello", "there"]
+    assert sum(impressions[0]["probabilities"].values()) == pytest.approx(1.0)
 
 
 def test_layer_format_without_words_fails_clearly(

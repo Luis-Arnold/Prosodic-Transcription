@@ -46,6 +46,17 @@ SENTENCES = {
     "MTI": "maybe tomorrow it will be cold",
     "TIE": "that is exactly what happened",
 }
+ALL_SENTENCES = {
+    **SENTENCES,
+    "IEO": "it's eleven o'clock",
+    "IOM": "i'm on my way to the meeting",
+    "ITH": "i think i have a doctor's appointment",
+    "ITS": "i think i've seen this before",
+    "IWL": "i would like a new alarm clock",
+    "TAI": "the airplane is almost full",
+    "TSI": "the surface is slick",
+    "WSI": "we'll stop in a couple of minutes",
+}
 EMOTIONS = ("ANG", "DIS", "FEA", "HAP", "NEU", "SAD")
 MOVEMENTS = tuple(TONE_LABELS)
 SYMBOLS = {
@@ -72,7 +83,7 @@ def analyse(path: Path):
     pcm = (np.clip(samples, -1, 1) * 32767).astype("<i2").tobytes()
     decoder = aligner()
     decoder.reinit_feat()  # forget the previous recording, so that the order does not matter
-    decoder.set_align_text(SENTENCES[path.stem.split("_")[1]])
+    decoder.set_align_text(ALL_SENTENCES[path.stem.split("_")[1]])
     decoder.start_utt()
     decoder.process_raw(pcm, full_utt=True)
     decoder.end_utt()
@@ -83,7 +94,7 @@ def analyse(path: Path):
         for s in decoder.seg()
         if not s.word.startswith(("<", "["))
     )
-    if [w.text for w in words] != SENTENCES[path.stem.split("_")[1]].split():
+    if [w.text for w in words] != ALL_SENTENCES[path.stem.split("_")[1]].split():
         return None
     transcript = Transcript(
         audio=AudioInfo(len(samples) / rate, rate, path.name),

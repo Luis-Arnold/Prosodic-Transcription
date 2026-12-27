@@ -7,10 +7,12 @@ import json
 import sys
 from collections.abc import Sequence
 from pathlib import Path
+from typing import Any
 
 from prosodic_transcription.asr import load_model
 from prosodic_transcription.audio import load_audio
-from prosodic_transcription.layer import build_layer
+from prosodic_transcription.impression import judge_recording
+from prosodic_transcription.layer import SpeakerReference, build_layer
 from prosodic_transcription.model import Transcript
 from prosodic_transcription.notation import to_notation
 from prosodic_transcription.pipeline import transcribe_file
@@ -62,6 +64,13 @@ def build_parser() -> argparse.ArgumentParser:
         help="Where to run speech recognition (default: auto, which falls back to the CPU).",
     )
     parser.add_argument(
+        "--speaker-audio",
+        metavar="FILE",
+        nargs="+",
+        default=[],
+        help="Other recordings of the same speaker, to learn their usual voice (layer formats).",
+    )
+    parser.add_argument(
         "--force",
         action="store_true",
         help="Overwrite the output file if it already exists.",
@@ -104,15 +113,53 @@ def _format_transcript(transcript: Transcript, fmt: str) -> str:
     return rendered
 
 
-def _format_layer(transcript: Transcript, path: Path, fmt: str) -> str:
-    """Render the plain text with its aligned prosody layer."""
+def _format_layer(
+    transcript: Transcript, path: Path, fmt: str, reference: SpeakerReference | None = None
+) -> str:
+    """Render the plain text with its aligned prosody layer and how each utterance sounds."""
     samples, _ = load_audio(path)
-    layer = build_layer(transcript, samples)
+    layer = build_layer(transcript, samples, reference=reference)
     if layer is None:
         raise ValueError("no words with measurable pitch were found")
+    judged = judge_recording(transcript, samples, reference=reference)
     if fmt == "layer":
-        return layer.to_table() + "\n"
-    return json.dumps(layer.to_dict(), ensure_ascii=False, indent=2) + "\n"
+        lines = [layer.to_table(), ""]
+        lines += [
+            f"{u.start:.1f}-{u.end:.1f} s  {u.text} [{u.impression.statement}]" for u in judged
+        ]
+        if not judged:
+            lines.append(
+                "Tone of voice not judged: this needs three utterances, or --speaker-audio "
+                "with other recordings of the same speaker."
+            )
+        return "\n".join(lines) + "\n"
+    impressions = [
+        {
+            "text": u.text,
+            "start": u.start,
+            "end": u.end,
+            "statement": u.impression.statement,
+            "probabilities": u.impression.probabilities,
+        }
+        for u in judged
+    ]
+    data = {**layer.to_dict(), "impressions": impressions}
+    return json.dumps(data, ensure_ascii=False, indent=2) + "\n"
+
+
+def _measure_speaker(paths: Sequence[str], model: Any) -> SpeakerReference:
+    """Measure a speaker's usual voice from other recordings."""
+    references = []
+    for path in paths:
+        samples, _ = load_audio(Path(path))
+        reference = SpeakerReference.measure(
+            transcribe_file(path, model=model, label=False), samples
+        )
+        if reference is not None:
+            references.append(reference)
+    if not references:
+        raise ValueError("no speech was found in the recordings given with --speaker-audio")
+    return SpeakerReference.average(references)
 
 
 def _write_stdout(text: str) -> None:
@@ -204,8 +251,9 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     if args.format.startswith("layer"):
         try:
-            rendered = _format_layer(transcript, input_path, args.format)
-        except ValueError as exc:
+            reference = _measure_speaker(args.speaker_audio, model) if args.speaker_audio else None
+            rendered = _format_layer(transcript, input_path, args.format, reference)
+        except (FileNotFoundError, ValueError) as exc:
             _error(f"Could not build the prosody layer for {input_path.name}: {exc}.")
             return 1
     else:

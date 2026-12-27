@@ -1,5 +1,6 @@
 """Can a language model read the prosody layer without training?
 
+    statements write prompts with the small model's statement for the same recordings
     build      choose recordings from layers.jsonl (made by evaluate.py) and write the prompts
     run        let a local model answer every prompt; needs torch and transformers only
     summarise  score the answers
@@ -124,6 +125,38 @@ def build(layers: Path, out: Path) -> None:
             handle.write(json.dumps(item, ensure_ascii=False) + "\n")
 
 
+def build_statements(items: Path, probabilities: Path, out: Path) -> None:
+    """Use statements from models that never met the speaker or the sentence."""
+    import numpy as np
+
+    from prosodic_transcription.impression import ADJECTIVES, Impression
+
+    data = np.load(probabilities)
+    known = {
+        str(i): Impression(dict(zip(ADJECTIVES.values(), map(float, p), strict=True)))
+        for i, p in zip(data["ids"], data["probability"], strict=True)
+    }
+    written = 0
+    with out.open("w", encoding="utf-8", newline="\n") as handle:
+        for line in items.open(encoding="utf-8"):
+            item = json.loads(line)
+            if item["id"] not in known:
+                continue
+            impression = known[item["id"]]
+            plain = item["prompts"]["words only"]
+            text = plain.split("Transcript:\n")[1].split("\n")[0]
+            written += 1
+            said = f"{text}\n[Tone of voice: {impression.statement}]"
+            prompts = {
+                "words only": plain,
+                "words with the statement": ask(said, item["order"]),
+            }
+            best = max(impression.probabilities, key=impression.probabilities.get)
+            row = {"id": item["id"], "order": item["order"], "small_model": best}
+            handle.write(json.dumps({**row, "prompts": prompts}, ensure_ascii=False) + "\n")
+    print(f"Wrote {written} items.")
+
+
 def run(items: Path, model_id: str, out: Path) -> None:
     import torch
     from transformers import AutoModelForCausalLM, AutoTokenizer, BitsAndBytesConfig
@@ -202,6 +235,10 @@ def main() -> int:
     command = commands.add_parser("build")
     command.add_argument("layers", type=Path)
     command.add_argument("--out", type=Path, required=True)
+    command = commands.add_parser("statements")
+    command.add_argument("items", type=Path)
+    command.add_argument("probabilities", type=Path)
+    command.add_argument("--out", type=Path, required=True)
     command = commands.add_parser("run")
     command.add_argument("items", type=Path)
     command.add_argument("--model", default="Qwen/Qwen2.5-7B-Instruct")
@@ -211,6 +248,8 @@ def main() -> int:
     args = parser.parse_args()
     if args.command == "build":
         build(args.layers, args.out)
+    elif args.command == "statements":
+        build_statements(args.items, args.probabilities, args.out)
     elif args.command == "run":
         run(args.items, args.model, args.out)
     else:
