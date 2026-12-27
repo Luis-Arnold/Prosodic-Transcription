@@ -80,6 +80,10 @@ It was tested on 6,962 aligned recordings with twelve sentences. Every guess com
 
 Anger is recognised best and disgust worst. "Happy" and "angry" are often confused, because both are loud and high.
 
+**A language model can use the statement.** `Qwen2.5-7B-Instruct` read the words with the statement for the same 360 recordings as above, and chose the right emotion in 47.2% of them (±5.2), against 16.7% with the words only. The small model itself is right in 57.5% of them; some is lost where it states two emotions or none. The statements came from models that had not met the speaker or the sentence.
+
+**Real recordings remain unproven.** On two sitcom clips and one acted sentence with real speech recognition, some statements did not fit the words: "Ooh these are cute" was described as "disgusted or angry". A fluent 20-second clip received no statement, because it has no breaks of half a second.
+
 ## Weights written by a language model
 
 Two side experiments after [weight-space programming](https://arxiv.org/abs/2611.13758), with a linear model on the same 34 values and 1,603 recordings of 21 separate speakers. Another 14 speakers were used for choices.
