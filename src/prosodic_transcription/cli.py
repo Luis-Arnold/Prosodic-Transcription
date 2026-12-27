@@ -3,11 +3,14 @@
 from __future__ import annotations
 
 import argparse
+import json
 import sys
 from collections.abc import Sequence
 from pathlib import Path
 
 from prosodic_transcription.asr import load_model
+from prosodic_transcription.audio import load_audio
+from prosodic_transcription.layer import build_layer
 from prosodic_transcription.model import Transcript
 from prosodic_transcription.notation import to_notation
 from prosodic_transcription.pipeline import transcribe_file
@@ -16,7 +19,7 @@ from prosodic_transcription.textgrid import to_textgrid
 
 __all__ = ["build_parser", "main"]
 
-_FORMATS = ("json", "textgrid", "ssml", "text", "text-ascii")
+_FORMATS = ("json", "textgrid", "ssml", "text", "text-ascii", "layer", "layer-json")
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -25,7 +28,8 @@ def build_parser() -> argparse.ArgumentParser:
         prog="prosodic-transcription",
         description=(
             "Transcribe an audio file into JSON, TextGrid, SSML, or inline prosodic notation "
-            "(text, or text-ascii for plain-text fallback symbols)."
+            "(text, or text-ascii for plain-text fallback symbols), or as plain text with an "
+            "aligned prosody layer (layer, or layer-json with raw measurements)."
         ),
     )
     parser.add_argument(
@@ -92,6 +96,17 @@ def _format_transcript(transcript: Transcript, fmt: str) -> str:
     if not rendered.endswith("\n"):
         rendered += "\n"
     return rendered
+
+
+def _format_layer(transcript: Transcript, path: Path, fmt: str) -> str:
+    """Render the plain text with its aligned prosody layer."""
+    samples, _ = load_audio(path)
+    layer = build_layer(transcript, samples)
+    if layer is None:
+        raise ValueError("no words with measurable pitch were found")
+    if fmt == "layer":
+        return layer.to_table() + "\n"
+    return json.dumps(layer.to_dict(), ensure_ascii=False, indent=2) + "\n"
 
 
 def _write_stdout(text: str) -> None:
@@ -172,7 +187,14 @@ def main(argv: Sequence[str] | None = None) -> int:
             file=sys.stderr,
         )
 
-    rendered = _format_transcript(transcript, args.format)
+    if args.format.startswith("layer"):
+        try:
+            rendered = _format_layer(transcript, input_path, args.format)
+        except ValueError as exc:
+            _error(f"Could not build the prosody layer for {input_path.name}: {exc}.")
+            return 1
+    else:
+        rendered = _format_transcript(transcript, args.format)
 
     if output_path is None:
         _write_stdout(rendered)

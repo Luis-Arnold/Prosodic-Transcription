@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import importlib.metadata
 import io
+import json
 import sys
 import xml.etree.ElementTree as ET
 from collections.abc import Iterable
@@ -462,3 +463,40 @@ def test_text_formats_render_inline_notation(
     assert unicode_out.count("\u2016") == 2
     assert ascii_out.count("||") == 2
     assert ascii_out.isascii()
+
+
+@pytest.mark.parametrize("fmt", ["layer", "layer-json"])
+def test_layer_formats(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capfdbinary: pytest.CaptureFixture[bytes],
+    fmt: str,
+) -> None:
+    """The layer formats keep the plain words and add prosody for each of them."""
+    wav = _write_wav(tmp_path / "clip.wav")
+    segments = [_FakeSegment([_FakeWord(" Hello", 0.0, 0.6), _FakeWord(" there.", 1.2, 2.0)])]
+    _patch_load_model(monkeypatch, _FakeModel(segments))
+
+    assert main([str(wav), "--format", fmt]) == 0
+    out = capfdbinary.readouterr().out.decode("utf-8")
+    if fmt == "layer":
+        lines = out.splitlines()
+        assert lines[0].split() == ["text", "Hello", "there"]
+        assert lines[-1].split() == ["pause", "0.6s", "-"]
+    else:
+        data = json.loads(out)
+        assert data["text"] == "Hello there"
+        assert data["words"][0]["pause_after"] == pytest.approx(0.6)
+
+
+def test_layer_format_without_words_fails_clearly(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A recording without recognised words gives an error, not an empty layer."""
+    wav = _write_wav(tmp_path / "clip.wav")
+    _patch_load_model(monkeypatch, _FakeModel([]))
+
+    assert main([str(wav), "--format", "layer"]) == 1
+    assert "Could not build the prosody layer" in capsys.readouterr().err

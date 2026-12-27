@@ -26,6 +26,15 @@ prosodic-transcription clip.wav --format text-ascii  # You're 'leaving /now ||
 prosodic-transcription clip.wav --format json        # words, pitch, pauses, events
 ```
 
+The words can also stay as ordinary text, with the prosody written underneath each one:
+
+```sh
+prosodic-transcription clip.wav --format layer       # aligned rows of symbols
+prosodic-transcription clip.wav --format layer-json  # categories and raw measurements
+```
+
+[experiments/prosody_layer](experiments/prosody_layer/README.md) explains the symbols and reports a first feasibility test.
+
 Other formats are `textgrid` (Praat) and `ssml`.
 
 ## Benchmark
