@@ -422,7 +422,7 @@ def test_failure_loading_model(
 ) -> None:
     wav_path = _write_wav(tmp_path / "speech.wav")
 
-    def _load(name: str) -> None:
+    def _load(name: str, **_kwargs: Any) -> None:
         raise ValueError(f"Invalid model size {name!r}")
 
     monkeypatch.setattr(cli, "load_model", _load)
