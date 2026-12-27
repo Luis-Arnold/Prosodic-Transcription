@@ -22,7 +22,7 @@ Every condition uses the same question wording. Annotated conditions add a fixed
 | Task | Data | Labels | Terms |
 | --- | --- | --- | --- |
 | `sentence_type` | IViE read declaratives and declarative questions | statement, question | Free after registration; non-commercial research only; do not redistribute |
-| `stress_reasoning` | StressTest test split | which of two meanings (1, 2) | Code MIT; dataset licence not stated, so cite and do not redistribute |
+| `stress_reasoning` | StressTest test split | which of two meanings (1, 2) | Code MIT; dataset CC BY-NC 4.0: non-commercial use only, cite, and do not redistribute here |
 | `sarcasm` | MUStARD (690 utterances, with dialogue context) | yes, no | Copyrighted TV clips; evaluation only; publish IDs and outputs only |
 
 ## Models (open weights, free to run)

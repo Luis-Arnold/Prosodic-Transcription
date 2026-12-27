@@ -3,11 +3,16 @@
 from __future__ import annotations
 
 import argparse
+import json
 import sys
 from collections.abc import Sequence
 from pathlib import Path
+from typing import Any
 
 from prosodic_transcription.asr import load_model
+from prosodic_transcription.audio import load_audio
+from prosodic_transcription.impression import judge_recording
+from prosodic_transcription.layer import SpeakerReference, build_layer
 from prosodic_transcription.model import Transcript
 from prosodic_transcription.notation import to_notation
 from prosodic_transcription.pipeline import transcribe_file
@@ -16,7 +21,7 @@ from prosodic_transcription.textgrid import to_textgrid
 
 __all__ = ["build_parser", "main"]
 
-_FORMATS = ("json", "textgrid", "ssml", "text", "text-ascii")
+_FORMATS = ("json", "textgrid", "ssml", "text", "text-ascii", "layer", "layer-json")
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -25,7 +30,8 @@ def build_parser() -> argparse.ArgumentParser:
         prog="prosodic-transcription",
         description=(
             "Transcribe an audio file into JSON, TextGrid, SSML, or inline prosodic notation "
-            "(text, or text-ascii for plain-text fallback symbols)."
+            "(text, or text-ascii for plain-text fallback symbols), or as plain text with an "
+            "aligned prosody layer (layer, or layer-json with raw measurements)."
         ),
     )
     parser.add_argument(
@@ -50,6 +56,19 @@ def build_parser() -> argparse.ArgumentParser:
         "--model",
         default="small.en",
         help="Whisper model name for speech recognition (default: small.en).",
+    )
+    parser.add_argument(
+        "--device",
+        choices=("auto", "cpu", "cuda"),
+        default="auto",
+        help="Where to run speech recognition (default: auto, which falls back to the CPU).",
+    )
+    parser.add_argument(
+        "--speaker-audio",
+        metavar="FILE",
+        nargs="+",
+        default=[],
+        help="Other recordings of the same speaker, to learn their usual voice (layer formats).",
     )
     parser.add_argument(
         "--force",
@@ -94,6 +113,55 @@ def _format_transcript(transcript: Transcript, fmt: str) -> str:
     return rendered
 
 
+def _format_layer(
+    transcript: Transcript, path: Path, fmt: str, reference: SpeakerReference | None = None
+) -> str:
+    """Render the plain text with its aligned prosody layer and how each utterance sounds."""
+    samples, _ = load_audio(path)
+    layer = build_layer(transcript, samples, reference=reference)
+    if layer is None:
+        raise ValueError("no words with measurable pitch were found")
+    judged = judge_recording(transcript, samples, reference=reference)
+    if fmt == "layer":
+        lines = [layer.to_table(), ""]
+        lines += [
+            f"{u.start:.1f}-{u.end:.1f} s  {u.text} [{u.impression.statement}]" for u in judged
+        ]
+        if not judged:
+            lines.append(
+                "Tone of voice not judged: this needs three utterances, or --speaker-audio "
+                "with other recordings of the same speaker."
+            )
+        return "\n".join(lines) + "\n"
+    impressions = [
+        {
+            "text": u.text,
+            "start": u.start,
+            "end": u.end,
+            "statement": u.impression.statement,
+            "probabilities": u.impression.probabilities,
+        }
+        for u in judged
+    ]
+    data = {**layer.to_dict(), "impressions": impressions}
+    return json.dumps(data, ensure_ascii=False, indent=2) + "\n"
+
+
+def _measure_speaker(paths: Sequence[str], model: Any) -> SpeakerReference:
+    """Measure a speaker's usual voice from other recordings."""
+    references = []
+    for path in paths:
+        samples, _ = load_audio(Path(path))
+        reference = SpeakerReference.measure(
+            transcribe_file(path, model=model, label=False), samples
+        )
+        if reference is not None:
+            references.append(reference)
+    if not references:
+        raise ValueError("no speech was found in the recordings given with --speaker-audio")
+    return SpeakerReference.average(references)
+
+
 def _write_stdout(text: str) -> None:
     """Write text to standard output encoded as UTF-8."""
     buffer = getattr(sys.stdout, "buffer", None)
@@ -127,7 +195,7 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     _progress(f"Loading speech model {args.model} (downloaded on first use)...")
     try:
-        model = load_model(args.model)
+        model = load_model(args.model, device=args.device)
     except ImportError as exc:
         detail = _single_line(str(exc))
         if "asr" in detail.lower():
@@ -147,7 +215,16 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     _progress(f"Transcribing {input_path.name}...")
     try:
-        transcript = transcribe_file(input_path, model=model)
+        try:
+            transcript = transcribe_file(input_path, model=model)
+        except RuntimeError as exc:
+            # A graphics card without the CUDA libraries fails only once recognition starts.
+            if args.device != "auto":
+                _error(f"Speech recognition failed: {exc}. Try --device cpu.")
+                return 1
+            _progress(f"Speech recognition failed ({_single_line(str(exc))}). Trying the CPU...")
+            model = load_model(args.model, device="cpu")
+            transcript = transcribe_file(input_path, model=model)
     except FileNotFoundError:
         _error(f"Input file not found: {input_path}. Check the path and try again.")
         return 1
@@ -172,7 +249,15 @@ def main(argv: Sequence[str] | None = None) -> int:
             file=sys.stderr,
         )
 
-    rendered = _format_transcript(transcript, args.format)
+    if args.format.startswith("layer"):
+        try:
+            reference = _measure_speaker(args.speaker_audio, model) if args.speaker_audio else None
+            rendered = _format_layer(transcript, input_path, args.format, reference)
+        except (FileNotFoundError, ValueError) as exc:
+            _error(f"Could not build the prosody layer for {input_path.name}: {exc}.")
+            return 1
+    else:
+        rendered = _format_transcript(transcript, args.format)
 
     if output_path is None:
         _write_stdout(rendered)

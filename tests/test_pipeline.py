@@ -12,8 +12,8 @@ import numpy as np
 import pytest
 import soundfile as sf
 
-from prosodic_transcription.model import AudioInfo, Word
-from prosodic_transcription.pipeline import transcribe_file
+from prosodic_transcription.model import AudioInfo, Pause, Word
+from prosodic_transcription.pipeline import _trim_silence, transcribe_file
 from prosodic_transcription.ssml import to_ssml
 from prosodic_transcription.textgrid import from_textgrid, to_textgrid
 from prosodic_transcription.validation import validate_transcript
@@ -61,13 +61,14 @@ def _write_speech_like_wav(
     *,
     duration: float = 2.0,
     sample_rate: int = 16000,
+    pause: bool = True,
 ) -> Path:
-    """Write a mono WAV with two voiced sine bursts separated by a silent pause."""
+    """Write a mono WAV with two voiced sine bursts, separated by a silence if ``pause``."""
     n_samples = round(duration * sample_rate)
     signal = np.zeros(n_samples, dtype=np.float64)
 
     first_end = round(0.3 * n_samples)
-    second_start = round(0.6 * n_samples)
+    second_start = round(0.6 * n_samples) if pause else first_end
 
     t1 = np.arange(first_end, dtype=np.float64) / sample_rate
     signal[:first_end] = 0.5 * np.sin(2.0 * np.pi * 200.0 * t1)
@@ -141,7 +142,7 @@ def test_word_cleanup_clips_resolves_overlaps_and_drops_zero_length(
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    wav_path = _write_speech_like_wav(tmp_path / "messy.wav", duration=1.5)
+    wav_path = _write_speech_like_wav(tmp_path / "messy.wav", duration=1.5, pause=False)
     model = _FakeModel(
         [
             _FakeSegment(
@@ -206,7 +207,7 @@ def test_word_cleanup_drops_word_clamped_to_zero_length_by_asr(
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    wav_path = _write_speech_like_wav(tmp_path / "reversed.wav", duration=1.0)
+    wav_path = _write_speech_like_wav(tmp_path / "reversed.wav", duration=1.0, pause=False)
     model = _FakeModel(
         [
             _FakeSegment(
@@ -257,3 +258,15 @@ def test_transcribe_file_missing_and_unreadable_do_not_call_model(tmp_path: Path
     with pytest.raises(ValueError):
         transcribe_file(corrupt, model=model)
     assert model.calls == []
+
+
+def test_trim_silence_cuts_pauses_from_word_edges() -> None:
+    words = (
+        Word("I", 0.0, 0.8),
+        Word("did", 0.8, 1.2),
+        Word("it.", 1.2, 2.5),
+        Word("Yes", 2.5, 2.6),
+    )
+    pauses = (Pause(0.0, 0.3), Pause(0.32, 0.6), Pause(1.5, 2.5), Pause(2.5, 2.9))
+    trimmed = _trim_silence(words, pauses)
+    assert [(w.start, w.end) for w in trimmed] == [(0.6, 0.8), (0.8, 1.2), (1.2, 1.5), (2.5, 2.6)]

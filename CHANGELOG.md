@@ -6,6 +6,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- A prosody layer beside ordinary text (`build_layer`, `--format layer` and `--format layer-json`): stress, pitch height, pitch movement, length, loudness and pauses for each word, with the raw measurements.
+- A small trained model (`judge_recording`) that adds a statement such as "sounds angry" to each utterance in the layer formats, and `--speaker-audio` to supply the speaker's usual voice. It was trained on acted emotion.
+- `--device` for speech recognition. The default falls back to the CPU when the CUDA libraries are missing.
+- A quick feasibility test of the layer on CREMA-D in `experiments/prosody_layer`.
+- The benchmark writes each condition as soon as it is complete and continues an interrupted run. `--whisper-device cpu` keeps GPU memory free for the language models.
+
+### Fixed
+
+- The pipeline cuts detected silence from the edges of words. Whisper counts silence as part of the neighbouring word, so the silence at the start of a recording was written as a pause after the first word, and real phrase breaks were hidden.
+- The StressTest loader decodes audio with `soundfile`, so it no longer needs `torchcodec`.
+
 ## [0.1.0] - 2026-12-18
 
 ### Added

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import importlib.metadata
 import io
+import json
 import sys
 import xml.etree.ElementTree as ET
 from collections.abc import Iterable
@@ -205,11 +206,11 @@ def test_textgrid_format_stdout_and_file_with_cleanup(
     assert exit_code == 0
     assert "1" in captured.err
     parsed = from_textgrid(captured.out, sample_rate=16000)
+    assert len(parsed.pauses) == 1
     assert [(w.text, w.start, w.end) for w in parsed.words] == [
         ("one", 0.1, 0.55),
-        ("two", 0.55, 2.0),
+        ("two", parsed.pauses[0].end, 2.0),  # the silence before "two" is cut off
     ]
-    assert len(parsed.pauses) == 1
 
     exit_code_file = main([str(wav_path), "--format", "textgrid", "-o", str(out_path)])
     captured_file = capsys.readouterr()
@@ -404,7 +405,7 @@ def test_progress_is_printed_before_each_long_step(
             seen.append(capsys.readouterr().err)
             return super().transcribe(audio, **kwargs)
 
-    def _load(name: str) -> _FakeModel:
+    def _load(name: str, **_kwargs: Any) -> _FakeModel:
         seen.append(capsys.readouterr().err)
         return _SpyModel([])
 
@@ -421,7 +422,7 @@ def test_failure_loading_model(
 ) -> None:
     wav_path = _write_wav(tmp_path / "speech.wav")
 
-    def _load(name: str) -> None:
+    def _load(name: str, **_kwargs: Any) -> None:
         raise ValueError(f"Invalid model size {name!r}")
 
     monkeypatch.setattr(cli, "load_model", _load)
@@ -462,3 +463,95 @@ def test_text_formats_render_inline_notation(
     assert unicode_out.count("\u2016") == 2
     assert ascii_out.count("||") == 2
     assert ascii_out.isascii()
+
+
+@pytest.mark.parametrize("fmt", ["layer", "layer-json"])
+def test_layer_formats(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capfdbinary: pytest.CaptureFixture[bytes],
+    fmt: str,
+) -> None:
+    """The layer formats keep the plain words and add prosody for each of them."""
+    wav = _write_wav(tmp_path / "clip.wav")
+    segments = [_FakeSegment([_FakeWord(" Hello", 0.0, 0.6), _FakeWord(" there.", 1.2, 2.0)])]
+    _patch_load_model(monkeypatch, _FakeModel(segments))
+
+    assert main([str(wav), "--format", fmt]) == 0
+    out = capfdbinary.readouterr().out.decode("utf-8")
+    if fmt == "layer":
+        lines = out.splitlines()
+        assert lines[0].split() == ["text", "Hello", "there"]
+        assert lines[6].split() == ["pause", "0.6s", "-"]
+        assert lines[-1].startswith("Tone of voice not judged")
+    else:
+        data = json.loads(out)
+        assert data["text"] == "Hello there"
+        assert data["words"][0]["pause_after"] == pytest.approx(0.6)
+        assert data["impressions"] == []
+
+
+def test_speaker_audio_allows_a_short_recording_to_be_judged(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capfdbinary: pytest.CaptureFixture[bytes],
+) -> None:
+    wav = _write_wav(tmp_path / "clip.wav")
+    other = _write_wav(tmp_path / "other.wav")
+    segments = [_FakeSegment([_FakeWord(" Hello", 0.0, 0.6), _FakeWord(" there.", 1.2, 2.0)])]
+    _patch_load_model(monkeypatch, _FakeModel(segments))
+
+    args = [str(wav), "--format", "layer-json", "--speaker-audio", str(other)]
+    assert main(args) == 0
+    impressions = json.loads(capfdbinary.readouterr().out)["impressions"]
+    assert [i["text"] for i in impressions] == ["Hello", "there"]
+    assert sum(impressions[0]["probabilities"].values()) == pytest.approx(1.0)
+
+
+def test_layer_format_without_words_fails_clearly(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A recording without recognised words gives an error, not an empty layer."""
+    wav = _write_wav(tmp_path / "clip.wav")
+    _patch_load_model(monkeypatch, _FakeModel([]))
+
+    assert main([str(wav), "--format", "layer"]) == 1
+    assert "Could not build the prosody layer" in capsys.readouterr().err
+
+
+class _NoCudaModel(_FakeModel):
+    def transcribe(self, *args: Any, **kwargs: Any) -> tuple[Iterable[_FakeSegment], Any]:
+        raise RuntimeError("Library cublas64_12.dll is not found or cannot be loaded")
+
+
+def _patch_missing_cuda(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """Make every device except the CPU fail as it does without the CUDA libraries."""
+    devices: list[str] = []
+    segments = [_FakeSegment([_FakeWord("Hello", 0.0, 0.6)])]
+
+    def _load(name: str, *, device: str) -> _FakeModel:
+        devices.append(device)
+        return _FakeModel(segments) if device == "cpu" else _NoCudaModel(segments)
+
+    monkeypatch.setattr(cli, "load_model", _load)
+    return devices
+
+
+def test_missing_cuda_library_falls_back_to_the_cpu(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capfdbinary: pytest.CaptureFixture[bytes]
+) -> None:
+    devices = _patch_missing_cuda(monkeypatch)
+    assert main([str(_write_wav(tmp_path / "clip.wav")), "--format", "text"]) == 0
+    assert devices == ["auto", "cpu"]
+    assert b"Hello" in capfdbinary.readouterr().out
+
+
+def test_chosen_device_is_not_replaced(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    devices = _patch_missing_cuda(monkeypatch)
+    assert main([str(_write_wav(tmp_path / "clip.wav")), "--device", "cuda"]) == 1
+    assert devices == ["cuda"]
+    assert "Try --device cpu" in capsys.readouterr().err

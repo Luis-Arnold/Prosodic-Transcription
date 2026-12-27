@@ -1,0 +1,71 @@
+{
+ "validation before": 0.5445173383317713,
+ "validation after": 0.549203373945642,
+ "test before": 0.5545851528384279,
+ "test after": 0.5339987523393637,
+ "newly right": 23,
+ "newly wrong": 56,
+ "p": 0.000263636776465269,
+ "edits": [
+  {
+   "edit": "favour disgust, which is guessed too rarely",
+   "validation": 0.542642924086223,
+   "kept": false
+  },
+  {
+   "edit": "favour happiness, often taken for anger",
+   "validation": 0.5454545454545454,
+   "kept": true
+  },
+  {
+   "edit": "favour sadness, often taken for disgust or neutral",
+   "validation": 0.542642924086223,
+   "kept": false
+  },
+  {
+   "edit": "high pitch separates happiness from anger",
+   "validation": 0.549203373945642,
+   "kept": true
+  },
+  {
+   "edit": "lively pitch marks happiness",
+   "validation": 0.5417057169634489,
+   "kept": false
+  },
+  {
+   "edit": "slow speech marks disgust against neutral",
+   "validation": 0.5407685098406748,
+   "kept": false
+  },
+  {
+   "edit": "flat, soft speech marks sadness against disgust",
+   "validation": 0.5454545454545454,
+   "kept": false
+  },
+  {
+   "edit": "a high voice floor marks fear",
+   "validation": 0.5463917525773195,
+   "kept": false
+  },
+  {
+   "edit": "remove weights close to zero as noise",
+   "validation": 0.5398313027179007,
+   "kept": false
+  },
+  {
+   "edit": "trust the unstable movement symbols less",
+   "validation": 0.5435801312089972,
+   "kept": false
+  },
+  {
+   "edit": "soften the large first and last loudness weights",
+   "validation": 0.53514526710403,
+   "kept": false
+  },
+  {
+   "edit": "move a fifth of the way to the written weights",
+   "validation": 0.5388940955951266,
+   "kept": false
+  }
+ ]
+}

@@ -11,7 +11,7 @@ from typing import Any
 from prosodic_transcription.asr import transcribe_words
 from prosodic_transcription.audio import load_audio
 from prosodic_transcription.labeller import label_prosody
-from prosodic_transcription.model import AudioInfo, Transcript, Word
+from prosodic_transcription.model import AudioInfo, Pause, Transcript, Word
 from prosodic_transcription.pauses import detect_pauses
 from prosodic_transcription.pitch import extract_pitch
 
@@ -44,6 +44,30 @@ def _clean_words(words: Sequence[Word], duration: float) -> tuple[tuple[Word, ..
     return tuple(cleaned), dropped
 
 
+def _trim_silence(
+    words: Sequence[Word], pauses: Sequence[Pause], *, tolerance: float = 0.05
+) -> tuple[Word, ...]:
+    """Remove detected silence from the edges of words.
+
+    Whisper leaves no gaps between words: silence before a word, including the
+    silence before the first word, is counted as part of that word. That hides
+    phrase breaks, makes words look lengthened and puts the opening silence after
+    the first word. A pause that touches a word's start or end (within
+    ``tolerance`` seconds) and leaves part of the word over is cut off.
+    """
+    trimmed: list[Word] = []
+    for word in words:
+        start, end = word.start, word.end
+        for pause in sorted(pauses, key=lambda item: item.start):
+            if pause.start <= start + tolerance and start < pause.end < end:
+                start = pause.end
+        for pause in sorted(pauses, key=lambda item: item.end, reverse=True):
+            if pause.end >= end - tolerance and start < pause.start < end:
+                end = pause.start
+        trimmed.append(Word(text=word.text, start=start, end=end, confidence=word.confidence))
+    return tuple(trimmed)
+
+
 def transcribe_file(
     path: str | os.PathLike[str],
     *,
@@ -54,8 +78,9 @@ def transcribe_file(
 
     Loads the audio, recognises words by passing ``path`` to ``model``,
     cleans word timings so they are valid for every export format, extracts
-    the pitch track, detects pauses, and, unless ``label`` is false, labels
-    accents, nuclear tones and boundaries with the rule-based labeller.
+    the pitch track, detects pauses, cuts silence from the edges of words,
+    and, unless ``label`` is false, labels accents, nuclear tones and
+    boundaries with the rule-based labeller.
     """
     file_path = Path(path)
     samples, sample_rate = load_audio(file_path)
@@ -72,6 +97,7 @@ def transcribe_file(
 
     pitch = extract_pitch(samples, sample_rate)
     pauses = detect_pauses(samples, sample_rate)
+    words = _trim_silence(words, pauses)
 
     transcript = Transcript(
         audio=AudioInfo(duration=duration, sample_rate=sample_rate, source=file_path.name),
